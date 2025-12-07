@@ -282,7 +282,7 @@ int main(int argc, char *argv[]) {
         double cpu = atof(argv[2]);
         double ram = atof(argv[3]);
         double prompt_len = atof(argv[4]);
-        double actual_ttft = atof(argv[5]);My question 6 marks are not uploaded correctly who should I ask Abt this??
+        double actual_ttft = atof(argv[5]);
 
         double actual_speed = atof(argv[6]);
         
