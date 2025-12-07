@@ -1,10 +1,10 @@
 #!/bin/bash
 # Mesh Network Listener for Device_A
 # Serial: 60e0c72f
-# IP: 172.20.10.3
+# IP: 172.20.10.4
 
 echo "Starting mesh listener on Device_A (60e0c72f)..."
-echo "IP: 172.20.10.3, Port: 9999"
+echo "IP: 172.20.10.4, Port: 9999"
 echo ""
 echo "Press Ctrl+C to stop"
 echo ""

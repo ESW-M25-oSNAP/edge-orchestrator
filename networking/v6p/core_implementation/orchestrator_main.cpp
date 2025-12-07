@@ -1,0 +1,51 @@
+#include "mesh_network.h"
+#include <iostream>
+
+int main(int argc, char* argv[]) {
+    if (argc < 3) {
+        std::cerr << "Usage: " << argv[0] << " <config_file> <prompt> [prompt_length]" << std::endl;
+        std::cerr << "Example: " << argv[0] << " /sdcard/mesh_network/device_config.json \"What is AI?\" 100" << std::endl;
+        return 1;
+    }
+    
+    std::string config_file = argv[1];
+    std::string prompt = argv[2];
+    int prompt_length = (argc >= 4) ? std::atoi(argv[3]) : 0;
+    
+    std::string mesh_dir = "/sdcard/mesh_network";
+    std::string npu_flag_file = mesh_dir + "/npu_free.flag";
+    std::string multilin_bin = "/data/local/tmp/multilin";
+    
+    // Load configuration
+    DeviceConfig config;
+    if (!config.load_from_file(config_file)) {
+        std::cerr << "Failed to load config: " << config_file << std::endl;
+        return 1;
+    }
+    
+    // Set up logging
+    Logger::set_log_file(mesh_dir + "/orchestrator.log");
+    Logger::log(Logger::INFO, config.device_name, "=== Orchestrator Starting ===");
+    Logger::log(Logger::INFO, config.device_name, "Prompt: " + prompt);
+    Logger::log(Logger::INFO, config.device_name, "Prompt Length: " + std::to_string(prompt_length));
+    
+    // Initialize components
+    MetricsCollector metrics(config_file, npu_flag_file);
+    MultiLinUCBSolver solver(multilin_bin);
+    
+    // Create orchestrator
+    Orchestrator orchestrator(config, metrics, solver);
+    
+    // Run orchestration
+    bool success = orchestrator.run(prompt, prompt_length);
+    
+    if (success) {
+        Logger::log(Logger::INFO, config.device_name, "âœ“ Orchestration completed successfully");
+        std::cout << "âœ“ Orchestration completed successfully" << std::endl;
+        return 0;
+    } else {
+        Logger::log(Logger::ERROR, config.device_name, "âœ— Orchestration failed");
+        std::cerr << "âœ— Orchestration failed" << std::endl;
+        return 1;
+    }
+}

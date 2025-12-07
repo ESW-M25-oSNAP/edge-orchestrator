@@ -71,7 +71,10 @@ for i in ${!DEVICES[@]}; do
     if [ -z "$IP" ]; then
         IP=$(adb -s $SERIAL shell "ip addr show swlan 2>/dev/null | grep 'inet ' | awk '{print \$2}' | cut -d'/' -f1" | tr -d '\r\n')
         if [ -z "$IP" ]; then
-            IP="0.0.0.0"
+            IP=$(adb -s $SERIAL shell "ip addr show wlan1 2>/dev/null | grep 'inet ' | awk '{print \$2}' | cut -d'/' -f1" | tr -d '\r\n')
+            if [ -z "$IP" ]; then
+                IP="0.0.0.0"
+            fi
         fi
     else
         echo -e "${GREEN}$IP${NC}"

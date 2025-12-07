@@ -10,7 +10,7 @@ echo ""
 # Get device serials
 DEVICE_A="60e0c72f"
 DEVICE_B="9688d142"
-DEVICE_C="RZCT90P1WAK"
+DEVICE_C="ZD222LPWKD"
 
 # Function to colorize output
 colorize() {

@@ -71,7 +71,7 @@ for i in ${!DEVICES[@]}; do
     IP=$(adb -s $SERIAL shell "ip addr show wlan0 2>/dev/null | grep 'inet ' | awk '{print \$2}' | cut -d'/' -f1" | tr -d '\r\n')
     
     if [ -z "$IP" ]; then
-        IP=$(adb -s $SERIAL shell "ip addr show swlan0 2>/dev/null | grep 'inet ' | awk '{print \$2}' | cut -d'/' -f1" | tr -d '\r\n')
+        IP=$(adb -s $SERIAL shell "ip addr show wlan1 2>/dev/null | grep 'inet ' | awk '{print \$2}' | cut -d'/' -f1" | tr -d '\r\n')
         if [ -z "$IP" ]; then
             IP="0.0.0.0"
         fi

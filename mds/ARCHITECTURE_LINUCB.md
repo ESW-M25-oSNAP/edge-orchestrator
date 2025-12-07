@@ -128,7 +128,7 @@ Orchestrator                                Worker (Device)
     │                                            │
     │  BID_RESPONSE                         ┌────▼────┐
     │  {BidID: 12345, Score: 4.82}          │  Store  │
-    │◄───────────────────────────────────────┤Pending  │
+    │◄──────────────────────────────────── ─┤Pending  │
     │                                       │  Bids   │
     │                                       └─────────┘
     ▼

@@ -1,16 +1,16 @@
 {
   "device_name": "DeviceA",
   "listen_port": 5000,
-  "has_npu": false,
+  "has_npu": true,
   "peers": [
     {
       "name": "DeviceB",
-      "ip": "172.17.202.226",
+      "ip": "172.20.10.5",
       "port": 5000
     },
     {
       "name": "DeviceC",
-      "ip": "172.17.202.43",
+      "ip": "172.20.10.3",
       "port": 5000
     }
   ]
