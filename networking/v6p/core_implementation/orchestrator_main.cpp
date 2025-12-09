@@ -1,7 +1,12 @@
 #include "mesh_network.h"
 #include <iostream>
+#include <cstdlib>
 
 int main(int argc, char* argv[]) {
+    // 1. FORCE FLUSH: Disable buffering on stdout so we see logs immediately
+    std::setbuf(stdout, NULL);
+    std::setbuf(stderr, NULL);
+
     if (argc < 3) {
         std::cerr << "Usage: " << argv[0] << " <config_file> <prompt> [prompt_length]" << std::endl;
         std::cerr << "Example: " << argv[0] << " /sdcard/mesh_network/device_config.json \"What is AI?\" 100" << std::endl;
@@ -26,8 +31,6 @@ int main(int argc, char* argv[]) {
     // Set up logging
     Logger::set_log_file(mesh_dir + "/orchestrator.log");
     Logger::log(Logger::INFO, config.device_name, "=== Orchestrator Starting ===");
-    Logger::log(Logger::INFO, config.device_name, "Prompt: " + prompt);
-    Logger::log(Logger::INFO, config.device_name, "Prompt Length: " + std::to_string(prompt_length));
     
     // Initialize components
     MetricsCollector metrics(config_file, npu_flag_file);
@@ -40,12 +43,16 @@ int main(int argc, char* argv[]) {
     bool success = orchestrator.run(prompt, prompt_length);
     
     if (success) {
-        Logger::log(Logger::INFO, config.device_name, "âœ“ Orchestration completed successfully");
-        std::cout << "âœ“ Orchestration completed successfully" << std::endl;
-        return 0;
+        Logger::log(Logger::INFO, config.device_name, "✓ Orchestration completed successfully");
+        std::cout.flush();
+        std::cerr.flush();
+        // Ensure immediate exit to prevent ADB hang
+        std::exit(0);
     } else {
-        Logger::log(Logger::ERROR, config.device_name, "âœ— Orchestration failed");
-        std::cerr << "âœ— Orchestration failed" << std::endl;
-        return 1;
+        Logger::log(Logger::ERROR, config.device_name, "✗ Orchestration failed");
+        std::cout.flush();
+        std::cerr.flush();
+        // Ensure immediate exit to prevent ADB hang
+        std::exit(1);
     }
 }

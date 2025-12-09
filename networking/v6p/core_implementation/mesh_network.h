@@ -133,13 +133,13 @@ public:
     bool connect(const std::string& ip, int port, int timeout_sec = 3);
     bool send(const std::string& data);
     bool receive(std::string& data, int timeout_sec = 3);
+    bool set_timeout(int timeout_sec);
     void close();
     bool is_valid() const { return sockfd_ >= 0; }
     
 private:
     int sockfd_;
     bool set_reuse_addr(bool reuse);
-    bool set_timeout(int timeout_sec);
 };
 
 // ============================================================================

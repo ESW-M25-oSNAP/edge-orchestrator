@@ -6,6 +6,9 @@
 #include <memory>     // Add this for std::unique_ptr
 #include <stdexcept>  // Add this for std::runtime_error
 #include <cstdio>     // For popen/pclose
+#include <thread>     // For std::thread
+#include <chrono>     // For timing
+#include <signal.h>   // For kill signal
 
 // ANSI color codes
 const std::string RESET = "\033[0m";
@@ -16,11 +19,15 @@ const std::string BLUE = "\033[34m";
 const std::string CYAN = "\033[36m";
 const std::string BOLD = "\033[1m";
 
-// Execute shell command and return output
+// Execute shell command with timeout and return output
 std::string exec_command(const std::string& cmd) {
     std::array<char, 128> buffer;
     std::string result;
-    std::unique_ptr<FILE, decltype(&pclose)> pipe(popen(cmd.c_str(), "r"), pclose);
+    int timeout_seconds = 240;  // Increased to 240 seconds to allow LLM execution
+    
+    // Run command in background with timeout wrapper
+    std::string timeout_cmd = "timeout " + std::to_string(timeout_seconds) + " " + cmd;
+    std::unique_ptr<FILE, decltype(&pclose)> pipe(popen(timeout_cmd.c_str(), "r"), pclose);
     
     if (!pipe) {
         throw std::runtime_error("popen() failed!");
@@ -78,20 +85,27 @@ bool trigger_orchestration(const std::string& device_id, const std::string& prom
         pos += 4;
     }
     
-    // Create the orchestration command 
+    // Create the orchestration command with explicit timeout and kill after command
+    // This ensures the adb shell process terminates cleanly even if remote process hangs
+    // LLM execution can take 180+ seconds, so set timeout to 240 seconds
     std::string cmd = "adb -s " + device_id + 
-                     " shell 'cd /data/local/tmp/mesh_network && export LD_LIBRARY_PATH=/data/local/tmp:$LD_LIBRARY_PATH && ./orchestrator device_config.json \"" + 
-                     escaped_prompt + "\"'";
+                     " shell 'cd /data/local/tmp/mesh_network && export LD_LIBRARY_PATH=/data/local/tmp:$LD_LIBRARY_PATH && timeout 240 ./orchestrator device_config.json \"" + 
+                     escaped_prompt + "\" || true; sleep 1; exit 0'";
     
-    std::cout << BLUE << "Executing command..." << RESET << std::endl;
+    std::cout << BLUE << "Executing command (240s timeout)..." << RESET << std::endl;
     
     try {
-        // Execute the command and capture output
+        // Execute the command and capture output with outer timeout
         std::string output = exec_command(cmd);
         
-        std::cout << GREEN << "✓ Command sent successfully" << RESET << std::endl;
-        std::cout << "\n" << BOLD << "Output:" << RESET << std::endl;
+        std::cout << GREEN << "✓ Command executed" << RESET << std::endl;
+        std::cout << "\n" << BOLD << CYAN << "╔════════════════════════════════════════════════════════════════╗" << RESET << std::endl;
+        std::cout << BOLD << CYAN << "║                     ORCHESTRATION OUTPUT                        ║" << RESET << std::endl;
+        std::cout << BOLD << CYAN << "╚════════════════════════════════════════════════════════════════╝" << RESET << std::endl;
         std::cout << output << std::endl;
+        std::cout << BOLD << CYAN << "╔════════════════════════════════════════════════════════════════╗" << RESET << std::endl;
+        std::cout << BOLD << CYAN << "║                    ORCHESTRATION COMPLETE                       ║" << RESET << std::endl;
+        std::cout << BOLD << CYAN << "╚════════════════════════════════════════════════════════════════╝" << RESET << std::endl;
         
         return true;
     } catch (const std::exception& e) {
@@ -146,6 +160,13 @@ int main(int argc, char* argv[]) {
     for (size_t i = 0; i < devices.size(); i++) {
         std::cout << "  [" << i << "] " << devices[i] << std::endl;
     }
+    std::cout << std::endl;
+    
+    // Display prompt information
+    std::cout << BOLD << CYAN << "╔════════════════════════════════════════════════════════════════╗" << RESET << std::endl;
+    std::cout << BOLD << CYAN << "║                      PROMPT INFORMATION                        ║" << RESET << std::endl;
+    std::cout << BOLD << CYAN << "╚════════════════════════════════════════════════════════════════╝" << RESET << std::endl;
+    std::cout << BOLD << "Prompt:\033[0m " << prompt << std::endl;
     std::cout << std::endl;
     
     // Trigger orchestration

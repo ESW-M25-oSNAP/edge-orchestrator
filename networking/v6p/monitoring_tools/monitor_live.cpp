@@ -19,6 +19,7 @@ struct DeviceInfo {
     std::string last_seen;
     int message_count;
     std::string latest_message;
+    std::string color;
 };
 
 // ANSI color codes
@@ -28,7 +29,15 @@ const std::string YELLOW = "\033[33m";
 const std::string RED = "\033[31m";
 const std::string BLUE = "\033[34m";
 const std::string CYAN = "\033[36m";
+const std::string MAGENTA = "\033[35m";
+const std::string WHITE = "\033[37m";
 const std::string BOLD = "\033[1m";
+
+// Device color mapping
+std::string get_device_color(int index) {
+    const std::string colors[] = {GREEN, CYAN, YELLOW, MAGENTA, BLUE};
+    return colors[index % 5];
+}
 
 // Clear screen
 void clear_screen() {
@@ -177,12 +186,12 @@ void display_devices(const std::vector<DeviceInfo>& devices) {
     for (const auto& device : devices) {
         std::string status_color = device.status == "online" ? GREEN : RED;
         
-        std::cout << std::left
+        std::cout << device.color << std::left
                   << std::setw(20) << device.device_id
-                  << std::setw(18) << device.ip_address
+                  << std::setw(18) << device.ip_address << RESET
                   << status_color << std::setw(10) << device.status << RESET
                   << std::setw(10) << device.message_count
-                  << device.latest_message.substr(0, 50);
+                  << device.color << device.latest_message.substr(0, 50) << RESET;
         
         if (device.latest_message.length() > 50) {
             std::cout << "...";
@@ -201,6 +210,7 @@ void monitor_devices() {
         std::vector<std::string> device_ids = get_connected_devices();
         std::vector<DeviceInfo> devices;
         
+        int device_index = 0;
         for (const auto& device_id : device_ids) {
             DeviceInfo info;
             info.device_id = device_id;
@@ -209,6 +219,7 @@ void monitor_devices() {
             info.last_seen = get_timestamp();
             info.message_count = get_message_count(device_id);
             info.latest_message = get_latest_log(device_id);
+            info.color = get_device_color(device_index++);
             
             devices.push_back(info);
         }

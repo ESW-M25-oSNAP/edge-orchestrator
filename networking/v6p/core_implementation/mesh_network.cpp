@@ -3,6 +3,7 @@
 #include <iostream>
 #include <fstream>
 #include <sstream>
+#include <iomanip>
 #include <cstring>
 #include <ctime>
 #include <chrono>
@@ -243,10 +244,11 @@ static std::string trim(const std::string& str) {
 float MultiLinUCBSolver::score(float cpu_norm, float ram_norm, float prompt_norm,
                                const std::string& prompt, int& pred_tokens) {
     std::ostringstream cmd;
-    // IMPORTANT: LD_LIBRARY_PATH must be correct for the binary to run
+    // IMPORTANT: Pass the prompt to the multilin solver so it can predict tokens
+    // LD_LIBRARY_PATH must be correct for the binary to run
     cmd << "export LD_LIBRARY_PATH=/data/local/tmp:$LD_LIBRARY_PATH && "
         << bin_path_ << " score " << cpu_norm << " " << ram_norm << " " 
-        << prompt_norm << " 75 2>&1"; // Hardcoded 75 tokens for stability
+        << prompt_norm << " \"" << prompt << "\" 2>&1";
     
     std::string output = execute_command(cmd.str());
     
@@ -257,34 +259,54 @@ float MultiLinUCBSolver::score(float cpu_norm, float ram_norm, float prompt_norm
     std::stringstream ss(output);
     std::string line;
     float last_valid_score = 999999.0f;
+    int predicted_tokens = 0;
     bool found_score = false;
+    bool found_tokens = false;
 
     while (std::getline(ss, line)) {
         std::string trimmed = trim(line);
         if (trimmed.empty()) continue;
         
-        // Skip non-numeric lines (warnings, debug info)
+        // Extract predicted tokens from stderr output (e.g., "Predicted tokens: 250")
+        if (trimmed.find("Predicted tokens:") != std::string::npos) {
+            try {
+                size_t pos = trimmed.find(":");
+                if (pos != std::string::npos) {
+                    std::string token_str = trimmed.substr(pos + 1);
+                    predicted_tokens = std::stoi(token_str);
+                    found_tokens = true;
+                    Logger::log(Logger::DEBUG, "Solver", "Extracted predicted_tokens: " + std::to_string(predicted_tokens));
+                }
+            } catch (...) {}
+        }
+        
+        // Robustness: Skip warnings AND linker messages
         if (trimmed.find("Warning") != std::string::npos) continue;
+        if (trimmed.find("linker") != std::string::npos) continue;
         if (trimmed.find("State saved") != std::string::npos) continue;
-        if (trimmed.find("Predicted") != std::string::npos) continue;
+        if (trimmed.find("Predicted tokens") != std::string::npos) continue;  // Skip this line from score parsing
+        if (trimmed.find("Using default tokens") != std::string::npos) continue;
+        if (trimmed.find("Error:") != std::string::npos) continue;
 
         try {
-            // Try to convert line to float
             size_t pos;
             float val = std::stof(trimmed, &pos);
-            // Verify the whole string was a number
             if (pos == trimmed.length()) {
                 last_valid_score = val;
                 found_score = true;
             }
-        } catch (...) {
-            // Not a number, ignore
-        }
+        } catch (...) {}
     }
     
-    if (found_score) return last_valid_score;
+    // Set output parameter with predicted tokens (default 250 if not found)
+    pred_tokens = found_tokens ? predicted_tokens : 250;
     
-    // If we get here, parsing failed completely
+    if (found_score) {
+        Logger::log(Logger::DEBUG, "Solver", "Score: " + std::to_string(last_valid_score) + ", pred_tokens: " + std::to_string(pred_tokens));
+        return last_valid_score;
+    }
+    
+    // If we get here, parsing failed completely, but we still have pred_tokens
     Logger::log(Logger::ERROR, "Solver", "Failed to parse score from output: " + output);
     return 999999.0f;
 }
@@ -513,10 +535,11 @@ void BidListener::execute_cpu_prompt(const std::string& prompt) {
     Logger::log(Logger::INFO, config_.device_name, "[CPU EXEC] Starting execution");
     std::ostringstream cmd;
     // FIX: Using absolute path to prevent dynamic linking errors
+    // OPTIMIZATION: Reduced tokens to 128, batch to 256, threads to 2 to prevent thermal issues
     cmd << "cd /data/local/tmp/cppllama-bundle/llama.cpp && "
         << "export LD_LIBRARY_PATH=/data/local/tmp/cppllama-bundle/llama.cpp/build/bin && "
         << "./build/bin/llama-cli -m models/llama-3.2-3b-instruct-q4_k_m.gguf "
-        << "-p \"" << prompt << "\" -no-cnv 2>&1";
+        << "-p \"" << prompt << "\" -n 128 -b 256 -t 2 -no-cnv 2>&1";
     FILE* pipe = popen(cmd.str().c_str(), "r");
     if (pipe) { 
         char buffer[256]; 
@@ -607,8 +630,9 @@ bool Orchestrator::run(const std::string& prompt, int prompt_length) {
     
     // 3. Collect responses
     int expected = config_.peers.size();
+    
     if (expected > 0) {
-        collect_bid_responses(10, expected);
+        collect_bid_responses(2, expected);  // Reduced timeout from 10 to 2 seconds
     } else {
         Logger::log(Logger::INFO, config_.device_name, "No peers configured, relying on self-bid");
     }
@@ -620,6 +644,10 @@ bool Orchestrator::run(const std::string& prompt, int prompt_length) {
         Logger::log(Logger::ERROR, config_.device_name, "No suitable device found");
         return false;
     }
+    
+    // Add small delay to allow device to cool after scoring
+    Logger::log(Logger::INFO, config_.device_name, "Allowing device to cool before execution (2s)...");
+    std::this_thread::sleep_for(std::chrono::seconds(2));
     
     // 5. Execution Logic
     if (winner.has_npu && winner.free_npu) {
@@ -635,15 +663,18 @@ bool Orchestrator::run(const std::string& prompt, int prompt_length) {
         std::string result_text; // To hold the actual text response
         
         if (execute_on_cpu(prompt, latency, result_text)) {
-            
             // ==============================================================================
             // FIX: Print Output to Stdout to match Bash output format
             // ==============================================================================
-            std::cout << "\n=========================================\n";
-            std::cout << "✓ Execution completed in " << latency << "s\n";
-            std::cout << "✓ FULL RESPONSE:\n";
+            std::cout << "\n\033[1m\033[36m╔════════════════════════════════════════════════════════════════╗\033[0m\n";
+            std::cout << "\033[1m\033[36m║              ✓ LLM EXECUTION COMPLETED SUCCESSFULLY             ║\033[0m\n";
+            std::cout << "\033[1m\033[36m╚════════════════════════════════════════════════════════════════╝\033[0m\n\n";
+            std::cout << "\033[1m[TIME]\033[0m Execution Time: " << latency << "s\n\n";
+            std::cout << "\033[1m[RESPONSE]\033[0m Generated Response:\n";
+            std::cout << "\033[33m" << std::string(66, '-') << "\033[0m\n";
             std::cout << result_text << "\n";
-            std::cout << "=========================================\n\n";
+            std::cout << "\033[33m" << std::string(66, '-') << "\033[0m\n\n";
+            std::cout.flush();
 
             if (winner.device_name == config_.device_name) {
                 // Winner was self - Train local model
@@ -720,6 +751,7 @@ bool Orchestrator::try_self_npu_execution(const std::string& prompt) {
 }
 
 void Orchestrator::broadcast_bid_requests(const BidRequest& request) {
+    Logger::log(Logger::INFO, config_.device_name, "Broadcasting bid requests to " + std::to_string(config_.peers.size()) + " peer(s)");
     std::vector<std::thread> threads;
     for (const auto& peer : config_.peers) {
         threads.emplace_back([this, &request, &peer]() {
@@ -727,7 +759,7 @@ void Orchestrator::broadcast_bid_requests(const BidRequest& request) {
                 Socket sock;
                 if (sock.create() && sock.connect(peer.ip, 5001, 1)) {
                     if (sock.send(request.serialize())) {
-                        Logger::log(Logger::INFO, config_.device_name, "Bid request sent to " + peer.name);
+                        Logger::log(Logger::INFO, config_.device_name, "✓ Bid request sent to " + peer.name + " (" + peer.ip + ":5001)");
                         break;
                     }
                 }
@@ -740,12 +772,24 @@ void Orchestrator::broadcast_bid_requests(const BidRequest& request) {
 
 bool Orchestrator::collect_bid_responses(int timeout_sec, int expected_count) {
     Socket listener;
-    if (!listener.create() || !listener.bind(5002) || !listener.listen(10)) return false;
+    if (!listener.create() || !listener.bind(5002) || !listener.listen(10)) {
+        Logger::log(Logger::ERROR, config_.device_name, "Failed to bind listener on port 5002");
+        return false;
+    }
+    
+    Logger::log(Logger::INFO, config_.device_name, "Listening for bid responses on port 5002 (expecting " + std::to_string(expected_count) + " peer bid(s))");
+    
+    // Set socket timeout to 1 second so accept() doesn't block forever
+    listener.set_timeout(1);
     
     auto start = std::chrono::steady_clock::now();
     auto end = start + std::chrono::seconds(timeout_sec);
     
-    while (std::chrono::steady_clock::now() < end && bids_.size() < (size_t)expected_count + 1) { 
+    // Track number of peer bids received (excluding self bid which is already in bids_ count)
+    int peer_bids_received = 0;
+    auto early_exit = start + std::chrono::milliseconds(500);  // Wait at least 500ms for first response
+    
+    while (std::chrono::steady_clock::now() < end && peer_bids_received < expected_count) { 
         Socket client;
         if (listener.accept(client)) {
             std::string data;
@@ -753,22 +797,51 @@ bool Orchestrator::collect_bid_responses(int timeout_sec, int expected_count) {
                 if (data.find("BID_RESPONSE") != std::string::npos) {
                     BidResponse bid = BidResponse::parse(data);
                     bids_.push_back(bid);
-                    Logger::log(Logger::INFO, config_.device_name, "Received bid from " + bid.device_name);
+                    peer_bids_received++;
+                    Logger::log(Logger::INFO, config_.device_name, "✓ Received bid from " + bid.device_name + " (score: " + std::to_string(bid.score) + ")");
                 }
             }
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        
+        // Early exit: if we've received all expected peer bids and waited 500ms since start, proceed
+        if (std::chrono::steady_clock::now() > early_exit && peer_bids_received >= expected_count) {
+            Logger::log(Logger::INFO, config_.device_name, "Early exit: received all " + std::to_string(peer_bids_received) + " peer bid(s)");
+            break;
+        }
+        
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
+    
+    if (peer_bids_received == 0 && expected_count > 0) {
+        Logger::log(Logger::WARNING, config_.device_name, "No peer bids received after " + std::to_string(timeout_sec) + "s, continuing with self bid only");
+    }
+    
     return true;
 }
 
 BidResponse Orchestrator::select_best_device() {
     BidResponse best;
-    float best_score = FLT_MAX; 
+    float best_score = FLT_MAX;
+    
+    // Print all bids received
+    std::cout << "\n\033[1m\033[35m[BIDS]\033[0m BID ANALYSIS:\n";
+    std::cout << "\033[35m" << std::string(66, '-') << "\033[0m\n";
     
     for (const auto& bid : bids_) {
+        std::cout << "\033[1m  Device:\033[0m " << bid.device_name 
+                  << " | \033[1mScore:\033[0m " << std::fixed << std::setprecision(3) << bid.score 
+                  << " | \033[1mTokens:\033[0m " << bid.pred_tokens
+                  << " | \033[1mNPU:\033[0m " << (bid.has_npu ? "Yes" : "No")
+                  << (bid.has_npu && bid.free_npu ? " (Free)" : "");
+        
+        if (bid.device_name == config_.device_name) {
+            std::cout << " \033[32m[SELF]\033[0m";
+        }
+        std::cout << "\n";
+        
         if (bid.has_npu && bid.free_npu) {
             Logger::log(Logger::INFO, config_.device_name, "✓ NPU device found: " + bid.device_name);
+            std::cout << "\033[35m" << std::string(66, '-') << "\033[0m\n";
             return bid;
         }
     }
@@ -780,7 +853,9 @@ BidResponse Orchestrator::select_best_device() {
         }
     }
     
+    std::cout << "\033[35m" << std::string(66, '-') << "\033[0m\n";
     if (!best.device_name.empty()) {
+        std::cout << "\033[1m\033[32m[WINNER]\033[0m " << best.device_name << " (score: " << std::fixed << std::setprecision(3) << best.score << ")\n\n";
         Logger::log(Logger::INFO, config_.device_name, "✓ Winner: " + best.device_name + " (score: " + std::to_string(best.score) + ")");
     }
     
@@ -818,77 +893,79 @@ bool Orchestrator::execute_on_cpu(const std::string& prompt, float& latency, std
     
     std::ostringstream cmd;
     // FIX: Using absolute path to prevent dynamic linking errors
+    // OPTIMIZATION: Reduced token generation from 1000 to 128, batch size from 2048 to 256, threads to 2
     cmd << "cd /data/local/tmp/cppllama-bundle/llama.cpp && "
         << "export LD_LIBRARY_PATH=/data/local/tmp/cppllama-bundle/llama.cpp/build/bin && "
         << "./build/bin/llama-cli -m models/llama-3.2-3b-instruct-q4_k_m.gguf "
-        << "-p \"" << prompt << "\" -n 1000 -no-cnv 2>&1";
+        << "-p \"" << prompt << "\" -n 128 -b 256 -t 2 -no-cnv 2>&1";
     
     FILE* pipe = popen(cmd.str().c_str(), "r");
     if (!pipe) return false;
     
-    // Capture and Filter Output Logic (Matches Bash script)
-    // sed -n '/^generate:/,/^llama_perf_sampler/p' | grep -v ... | head -3 | tail -1
-    std::vector<std::string> captured_lines;
-    char buffer[256];
-    bool capturing = false;
+    // Capture ALL output from the LLM
+    std::vector<std::string> all_lines;
+    char buffer[512];
     
     while (fgets(buffer, sizeof(buffer), pipe)) {
         std::string line(buffer);
         // Remove trailing newline
         if (!line.empty() && line.back() == '\n') line.pop_back();
-        
-        // Start capturing
-        if (line.find("generate:") == 0) {
-            capturing = true;
-            continue; // Skip the "generate:" line itself if desired, or keep logic simple
-        }
-        
-        // Stop capturing
-        if (line.find("llama_perf_sampler") == 0) {
-            capturing = false;
-        }
-        
-        if (capturing) {
-            // Apply Grep -v filters
-            if (line.find("generate:") == 0) continue;
-            if (line.find("llama_perf") == 0) continue;
-            if (line.find("sampler") == 0) continue;
-            if (line.empty()) continue;
-            if (line.find("common_") == 0) continue;
-            if (line.find("load:") == 0) continue;
-            
-            captured_lines.push_back(line);
-        }
+        all_lines.push_back(line);
     }
     pclose(pipe);
     
-    // Apply head -3 | tail -1 logic
-    if (!captured_lines.empty()) {
-        // Taking the first valid line that isn't the prompt (simplification)
-        // Bash script logic: head -3 | tail -1 suggests getting one specific line.
-        // We'll iterate and find the best candidate.
-        
-        for (const auto& line : captured_lines) {
-             std::string processed = line;
-             // Remove prompt if present at start
-             if (processed.find(prompt) == 0) {
-                 processed = processed.substr(prompt.length());
-             }
-             
-             // Trim leading spaces
-             size_t first = processed.find_first_not_of(" \t");
-             if (first != std::string::npos) {
-                 processed = processed.substr(first);
-                 output_text = processed;
-                 break; // Found our result line
-             }
+    // Extract the generated text from between "generate:" and "llama_perf_sampler"
+    std::vector<std::string> generated_output;
+    bool in_generation = false;
+    
+    for (const auto& line : all_lines) {
+        if (line.find("generate:") == 0) {
+            in_generation = true;
+            continue;
         }
         
-        if (output_text.empty() && !captured_lines.empty()) {
-            output_text = captured_lines[0]; // Fallback
+        if (line.find("llama_perf_sampler") != std::string::npos) {
+            in_generation = false;
+            break;
+        }
+        
+        if (in_generation) {
+            // Skip metadata lines
+            if (line.find("llama_perf") == 0) continue;
+            if (line.find("sampler") == 0) continue;
+            if (line.find("common_") == 0) continue;
+            if (line.find("load:") == 0) continue;
+            if (line.find("init:") == 0) continue;
+            if (line.find("WARNING") != std::string::npos) continue;
+            if (line.find("print_info") == 0) continue;
+            if (line.find("create_tensor") == 0) continue;
+            if (line.find("llama_context") == 0) continue;
+            if (line.find("llama_model_loader") == 0) continue;
+            if (line.empty()) continue;
+            
+            generated_output.push_back(line);
+        }
+    }
+    
+    // Combine the generated output into a single text
+    if (!generated_output.empty()) {
+        output_text.clear();
+        for (const auto& line : generated_output) {
+            if (!output_text.empty()) output_text += "\n";
+            output_text += line;
+        }
+        
+        // Remove the leading prompt if it's at the start
+        if (output_text.find(prompt) == 0) {
+            output_text = output_text.substr(prompt.length());
+            // Trim leading whitespace
+            size_t first = output_text.find_first_not_of(" \t\n\r");
+            if (first != std::string::npos) {
+                output_text = output_text.substr(first);
+            }
         }
     } else {
-        output_text = "[Could not extract response]";
+        output_text = "[No response generated]";
     }
     
     auto end = std::chrono::steady_clock::now();
