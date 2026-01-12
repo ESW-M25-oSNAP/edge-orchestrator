@@ -300,6 +300,14 @@ float MultiLinUCBSolver::score(float cpu_norm, float ram_norm, float prompt_norm
     
     // Set output parameter with predicted tokens (default 250 if not found)
     pred_tokens = found_tokens ? predicted_tokens : 250;
+    // Ensure pred_tokens is never zero
+    if (pred_tokens <= 0) {
+        pred_tokens = std::max(64, (int)(prompt.length() / 4));
+        Logger::log(Logger::WARNING, "Solver", "pred_tokens was zero or invalid; using heuristic fallback: " + std::to_string(pred_tokens));
+    }
+    if (!found_tokens) {
+        Logger::log(Logger::DEBUG, "Solver", "Raw output did not include Predicted tokens; Solver output:\n" + output);
+    }
     
     if (found_score) {
         Logger::log(Logger::DEBUG, "Solver", "Score: " + std::to_string(last_valid_score) + ", pred_tokens: " + std::to_string(pred_tokens));
@@ -462,6 +470,11 @@ void BidListener::handle_bid_request(const BidRequest& request) {
     float prompt_norm = request.prompt_length / 1000.0f;
     int pred_tokens = 0;
     float score = solver_.score(cpu_norm, ram_norm, prompt_norm, request.prompt, pred_tokens);
+    // Ensure pred_tokens is never zero due to parser or runtime failures
+    if (pred_tokens <= 0) {
+        pred_tokens = std::max(64, (int)(request.prompt.length() / 4));
+        Logger::log(Logger::WARNING, config_.device_name, "pred_tokens was zero; applied heuristic fallback: " + std::to_string(pred_tokens));
+    }
     
     PendingBid pending;
     pending.bid_id = bid_id;
