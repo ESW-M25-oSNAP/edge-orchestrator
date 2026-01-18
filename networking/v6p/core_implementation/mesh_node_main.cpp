@@ -15,12 +15,12 @@ void signal_handler(int signal) {
 int main(int argc, char* argv[]) {
     if (argc < 2) {
         std::cerr << "Usage: " << argv[0] << " <config_file>" << std::endl;
-        std::cerr << "Example: " << argv[0] << " /sdcard/mesh_network/device_config.json" << std::endl;
+        std::cerr << "Example: " << argv[0] << " /data/local/tmp/mesh_network/device_config.json" << std::endl;
         return 1;
     }
     
     std::string config_file = argv[1];
-    std::string mesh_dir = "/sdcard/mesh_network";
+    std::string mesh_dir = "/data/local/tmp/mesh_network";
     std::string npu_flag_file = mesh_dir + "/npu_free.flag";
     std::string multilin_bin = "/data/local/tmp/multilin";
     

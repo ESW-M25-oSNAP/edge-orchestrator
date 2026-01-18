@@ -65,12 +65,12 @@ export ANDROID_NDK_HOME=/path/to/android-ndk
 pkg install cmake make clang
 
 # Clone/transfer source to device
-cd /sdcard/mesh_network_cpp
+cd /data/local/tmp/mesh_network_cpp
 
 # Build
 ./build_termux.sh
 
-# Binaries automatically installed to /sdcard/mesh_network/
+# Binaries automatically installed to /data/local/tmp/mesh_network/
 ```
 
 ### Option 3: Build on Laptop (For Testing)
@@ -102,10 +102,10 @@ cd /sdcard/mesh_network_cpp
 ```bash
 DEVICE_SERIAL="60e0c72f"  # Your device serial
 
-adb -s $DEVICE_SERIAL push build-android/mesh_node /sdcard/mesh_network/
-adb -s $DEVICE_SERIAL push build-android/orchestrator /sdcard/mesh_network/
-adb -s $DEVICE_SERIAL shell "chmod +x /sdcard/mesh_network/mesh_node"
-adb -s $DEVICE_SERIAL shell "chmod +x /sdcard/mesh_network/orchestrator"
+adb -s $DEVICE_SERIAL push build-android/mesh_node /data/local/tmp/mesh_network/
+adb -s $DEVICE_SERIAL push build-android/orchestrator /data/local/tmp/mesh_network/
+adb -s $DEVICE_SERIAL shell "chmod +x /data/local/tmp/mesh_network/mesh_node"
+adb -s $DEVICE_SERIAL shell "chmod +x /data/local/tmp/mesh_network/orchestrator"
 ```
 
 ## 🚀 Usage
@@ -127,20 +127,20 @@ This starts the `mesh_node` process on each device, which runs:
 ./trigger_orchestrator_cpp.sh DeviceA "What is the capital of France?"
 
 # Or manually:
-adb -s 60e0c72f shell "cd /sdcard/mesh_network && ./orchestrator device_config.json 'Your prompt here' 100"
+adb -s 60e0c72f shell "cd /data/local/tmp/mesh_network && ./orchestrator device_config.json 'Your prompt here' 100"
 ```
 
 ### 3. Monitor Logs
 
 ```bash
 # View mesh node logs
-adb shell cat /sdcard/mesh_network/mesh_node.log
+adb shell cat /data/local/tmp/mesh_network/mesh_node.log
 
 # View orchestrator logs
-adb shell cat /sdcard/mesh_network/orchestrator.log
+adb shell cat /data/local/tmp/mesh_network/orchestrator.log
 
 # Follow logs in real-time
-adb shell tail -f /sdcard/mesh_network/mesh_node.log
+adb shell tail -f /data/local/tmp/mesh_network/mesh_node.log
 ```
 
 ### 4. Stop Mesh Nodes
@@ -286,7 +286,7 @@ adb shell "ps -A | grep mesh_node"
 **Cause:** Config file path incorrect or malformed JSON  
 **Fix:**
 ```bash
-adb shell "cat /sdcard/mesh_network/device_config.json"
+adb shell "cat /data/local/tmp/mesh_network/device_config.json"
 # Verify JSON is valid
 ```
 

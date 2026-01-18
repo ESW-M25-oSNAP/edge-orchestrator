@@ -4,7 +4,7 @@
 # ===========================================================================
 
 # 1. Define locations
-STORAGE_DIR="/sdcard/mesh_network"
+STORAGE_DIR="/data/local/tmp/mesh_network"
 EXEC_DIR="/data/local/tmp/mesh_network"
 # 2. Define where your .so file lives (You said /data/local/tmp/)
 LIB_PATH="/data/local/tmp"

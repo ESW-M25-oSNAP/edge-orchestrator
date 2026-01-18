@@ -123,7 +123,7 @@ std::string get_device_ip(const std::string& device_id) {
 std::string get_latest_log(const std::string& device_id) {
     try {
         // Concatenate logs and take the last line
-        std::string cmd = "adb -s " + device_id + " shell 'cat /sdcard/mesh_network/mesh_node.log /sdcard/mesh_network/orchestrator.log 2>/dev/null | tail -1'";
+        std::string cmd = "adb -s " + device_id + " shell 'cat /data/local/tmp/mesh_network/mesh_node.log /data/local/tmp/mesh_network/orchestrator.log 2>/dev/null | tail -1'";
         std::string log = exec_command(cmd);
         
         // Trim whitespace
@@ -140,7 +140,7 @@ std::string get_latest_log(const std::string& device_id) {
 // FIX: Counts lines in both log files
 int get_message_count(const std::string& device_id) {
     try {
-        std::string cmd = "adb -s " + device_id + " shell 'cat /sdcard/mesh_network/mesh_node.log /sdcard/mesh_network/orchestrator.log 2>/dev/null | wc -l'";
+        std::string cmd = "adb -s " + device_id + " shell 'cat /data/local/tmp/mesh_network/mesh_node.log /data/local/tmp/mesh_network/orchestrator.log 2>/dev/null | wc -l'";
         std::string count_str = exec_command(cmd);
         
         count_str.erase(0, count_str.find_first_not_of(" \n\r\t"));

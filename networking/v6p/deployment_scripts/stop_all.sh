@@ -20,7 +20,7 @@ fi
 
 get_device_name() {
     local SERIAL=$1
-    local NAME=$(adb -s "$SERIAL" shell "cat /sdcard/mesh_network/device_config.json 2>/dev/null | grep device_name" | grep -o '"device_name"[[:space:]]*:[[:space:]]*"[^"]*"' | sed 's/.*"\([^"]*\)".*/\1/')
+    local NAME=$(adb -s "$SERIAL" shell "cat /data/local/tmp/mesh_network/device_config.json 2>/dev/null | grep device_name" | grep -o '"device_name"[[:space:]]*:[[:space:]]*"[^"]*"' | sed 's/.*"\([^"]*\)".*/\1/')
     if [ -n "$NAME" ]; then
         echo "$NAME"
     else

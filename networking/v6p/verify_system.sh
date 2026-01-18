@@ -143,12 +143,12 @@ main() {
                 info_test "  Device $i: $SERIAL"
                 
                 # Check config
-                CONFIG_EXISTS=$(adb -s "$SERIAL" shell "test -f /sdcard/mesh_network/device_config.json && echo yes || echo no" | tr -d '\r')
+                CONFIG_EXISTS=$(adb -s "$SERIAL" shell "test -f /data/local/tmp/mesh_network/device_config.json && echo yes || echo no" | tr -d '\r')
                 if [ "$CONFIG_EXISTS" = "yes" ]; then
                     pass_test "    Config file exists"
                     
                     # Get device name
-                    DEVICE_NAME=$(adb -s "$SERIAL" shell "cat /sdcard/mesh_network/device_config.json 2>/dev/null | grep device_name" | grep -o '"device_name"[[:space:]]*:[[:space:]]*"[^"]*"' | sed 's/.*"\([^"]*\)".*/\1/')
+                    DEVICE_NAME=$(adb -s "$SERIAL" shell "cat /data/local/tmp/mesh_network/device_config.json 2>/dev/null | grep device_name" | grep -o '"device_name"[[:space:]]*:[[:space:]]*"[^"]*"' | sed 's/.*"\([^"]*\)".*/\1/')
                     if [ -n "$DEVICE_NAME" ]; then
                         info_test "    Name: $DEVICE_NAME"
                     fi
@@ -252,8 +252,8 @@ main() {
         section "7. Deployed Binaries on Devices"
         
         for SERIAL in $DEVICES; do
-            MESH_NODE_EXISTS=$(adb -s "$SERIAL" shell "test -f /sdcard/mesh_network/mesh_node && echo yes || echo no" | tr -d '\r')
-            ORCH_EXISTS=$(adb -s "$SERIAL" shell "test -f /sdcard/mesh_network/orchestrator && echo yes || echo no" | tr -d '\r')
+            MESH_NODE_EXISTS=$(adb -s "$SERIAL" shell "test -f /data/local/tmp/mesh_network/mesh_node && echo yes || echo no" | tr -d '\r')
+            ORCH_EXISTS=$(adb -s "$SERIAL" shell "test -f /data/local/tmp/mesh_network/orchestrator && echo yes || echo no" | tr -d '\r')
             
             if [ "$MESH_NODE_EXISTS" = "yes" ]; then
                 pass_test "mesh_node deployed on $SERIAL"

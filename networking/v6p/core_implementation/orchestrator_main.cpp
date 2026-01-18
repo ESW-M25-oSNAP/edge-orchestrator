@@ -9,7 +9,7 @@ int main(int argc, char* argv[]) {
 
     if (argc < 3) {
         std::cerr << "Usage: " << argv[0] << " <config_file> <prompt> [prompt_length]" << std::endl;
-        std::cerr << "Example: " << argv[0] << " /sdcard/mesh_network/device_config.json \"What is AI?\" 100" << std::endl;
+        std::cerr << "Example: " << argv[0] << " /data/local/tmp/mesh_network/device_config.json \"What is AI?\" 100" << std::endl;
         return 1;
     }
     
@@ -17,7 +17,7 @@ int main(int argc, char* argv[]) {
     std::string prompt = argv[2];
     int prompt_length = (argc >= 4) ? std::atoi(argv[3]) : 0;
     
-    std::string mesh_dir = "/sdcard/mesh_network";
+    std::string mesh_dir = "/data/local/tmp/mesh_network";
     std::string npu_flag_file = mesh_dir + "/npu_free.flag";
     std::string multilin_bin = "/data/local/tmp/multilin";
     

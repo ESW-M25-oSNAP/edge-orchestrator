@@ -141,7 +141,7 @@ git clone <repo-url>
 cd mesh_network_cpp
 ./build_termux.sh
 
-# Binaries automatically installed to /sdcard/mesh_network/
+# Binaries automatically installed to /data/local/tmp/mesh_network/
 ```
 
 ## 📱 Dynamic Device Support
@@ -358,7 +358,7 @@ cd device_scripts
 ./status_all.sh
 
 # Check logs manually
-adb shell "cat /sdcard/mesh_network/mesh_node.log"
+adb shell "cat /data/local/tmp/mesh_network/mesh_node.log"
 
 # Restart with verbose logging
 ./stop_all.sh

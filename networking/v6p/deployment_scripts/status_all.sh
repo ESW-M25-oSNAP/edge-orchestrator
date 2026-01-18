@@ -1,7 +1,7 @@
 #!/bin/bash
 # status_all.sh - Check status of mesh nodes on all devices
 
-MESH_DIR="/sdcard/mesh_network"
+MESH_DIR="/data/local/tmp/mesh_network"
 
 echo "========================================="
 echo "Mesh Network Status"
