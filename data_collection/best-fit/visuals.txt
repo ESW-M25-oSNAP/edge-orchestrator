@@ -14,3 +14,9 @@ jan2026-v1 - ss visualisation
 cpu_load          1.000000 -0.014836         -0.753313
 ram_load         -0.014836  1.000000         -0.149617
 stream_speed_tps -0.753313 -0.149617          1.000000
+
+
+jan2026-v1 - formulae
+
+ttft_sec = 5.6836 + 0.1270*cpu_load + 0.0192*ram_load
+stream_speed_tps = 6.6996 + -0.0602*cpu_load + -0.0133*ram_load
