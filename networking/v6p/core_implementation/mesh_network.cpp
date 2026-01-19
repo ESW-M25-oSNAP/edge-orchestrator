@@ -211,13 +211,13 @@ FeedbackPacket FeedbackPacket::parse(const std::string& data) {
 }
 
 // ============================================================================
-// MultiLinUCBSolver Implementation
+// thompsonUCBSolver Implementation
 // ============================================================================
 
-MultiLinUCBSolver::MultiLinUCBSolver(const std::string& bin_path) 
+thompsonUCBSolver::thompsonUCBSolver(const std::string& bin_path) 
     : bin_path_(bin_path) {}
 
-std::string MultiLinUCBSolver::execute_command(const std::string& cmd) {
+std::string thompsonUCBSolver::execute_command(const std::string& cmd) {
     std::array<char, 128> buffer;
     std::string result;
     std::unique_ptr<FILE, decltype(&pclose)> pipe(popen(cmd.c_str(), "r"), pclose);
@@ -241,10 +241,10 @@ static std::string trim(const std::string& str) {
     return str.substr(first, (last - first + 1));
 }
 
-float MultiLinUCBSolver::score(float cpu_norm, float ram_norm, float prompt_norm,
+float thompsonUCBSolver::score(float cpu_norm, float ram_norm, float prompt_norm,
                                const std::string& prompt, int& pred_tokens) {
     std::ostringstream cmd;
-    // IMPORTANT: Pass the prompt to the multilin solver so it can predict tokens
+    // IMPORTANT: Pass the prompt to the thompson solver so it can predict tokens
     // LD_LIBRARY_PATH must be correct for the binary to run
     cmd << "export LD_LIBRARY_PATH=/data/local/tmp:$LD_LIBRARY_PATH && "
         << bin_path_ << " score " << cpu_norm << " " << ram_norm << " " 
@@ -319,7 +319,7 @@ float MultiLinUCBSolver::score(float cpu_norm, float ram_norm, float prompt_norm
     return 999999.0f;
 }
 
-bool MultiLinUCBSolver::train(float cpu_norm, float ram_norm, float prompt_norm,
+bool thompsonUCBSolver::train(float cpu_norm, float ram_norm, float prompt_norm,
                               float actual_ttft, float actual_speed) {
     std::ostringstream cmd;
     cmd << "export LD_LIBRARY_PATH=/data/local/tmp:$LD_LIBRARY_PATH && "
@@ -451,7 +451,7 @@ void Logger::set_log_file(const std::string& filepath) { log_file_ = filepath; }
 // ============================================================================
 // (BidListener implementation mostly unchanged, except exec_listener)
 
-BidListener::BidListener(const DeviceConfig& config, MetricsCollector& metrics, MultiLinUCBSolver& solver) : config_(config), metrics_(metrics), solver_(solver), running_(false) {}
+BidListener::BidListener(const DeviceConfig& config, MetricsCollector& metrics, thompsonUCBSolver& solver) : config_(config), metrics_(metrics), solver_(solver), running_(false) {}
 BidListener::~BidListener() { stop(); }
 void BidListener::start() { running_ = true; listener_thread_ = std::thread(&BidListener::listener_loop, this); exec_listener_thread_ = std::thread(&BidListener::exec_listener_loop, this); Logger::log(Logger::INFO, config_.device_name, "Bid listener started on port 5001"); Logger::log(Logger::INFO, config_.device_name, "Exec listener started on port 5004"); }
 void BidListener::stop() { running_ = false; if (listener_thread_.joinable()) listener_thread_.join(); if (exec_listener_thread_.joinable()) exec_listener_thread_.join(); Logger::log(Logger::INFO, config_.device_name, "Bid listener stopped"); }
@@ -565,7 +565,7 @@ void BidListener::execute_cpu_prompt(const std::string& prompt) {
 // ============================================================================
 // FeedbackListener Implementation
 // ============================================================================
-FeedbackListener::FeedbackListener(const DeviceConfig& config, MultiLinUCBSolver& solver) : config_(config), solver_(solver), running_(false) {}
+FeedbackListener::FeedbackListener(const DeviceConfig& config, thompsonUCBSolver& solver) : config_(config), solver_(solver), running_(false) {}
 FeedbackListener::~FeedbackListener() { stop(); }
 void FeedbackListener::start() { running_ = true; listener_thread_ = std::thread(&FeedbackListener::listener_loop, this); Logger::log(Logger::INFO, config_.device_name, "Feedback listener started on port 5003"); }
 void FeedbackListener::stop() { running_ = false; if (listener_thread_.joinable()) listener_thread_.join(); Logger::log(Logger::INFO, config_.device_name, "Feedback listener stopped"); }
@@ -586,7 +586,7 @@ void FeedbackListener::handle_feedback(const FeedbackPacket& feedback) {
 
 Orchestrator::Orchestrator(const DeviceConfig& config,
                            MetricsCollector& metrics,
-                           MultiLinUCBSolver& solver)
+                           thompsonUCBSolver& solver)
     : config_(config), metrics_(metrics), solver_(solver) {}
 
 bool Orchestrator::run(const std::string& prompt, int prompt_length) {
@@ -834,15 +834,14 @@ bool Orchestrator::collect_bid_responses(int timeout_sec, int expected_count) {
 
 BidResponse Orchestrator::select_best_device() {
     BidResponse best;
-    float best_score = FLT_MAX;
+    float best_score = FLT_MAX;  // Lower score is better
     
-    // Print all bids received
-    std::cout << "\n\033[1m\033[35m[BIDS]\033[0m BID ANALYSIS:\n";
+    std::cout << "\n\033[1m\033[35m[BIDS]\033[0m BID ANALYSIS (Thompson Sampling):\n";
     std::cout << "\033[35m" << std::string(66, '-') << "\033[0m\n";
     
     for (const auto& bid : bids_) {
         std::cout << "\033[1m  Device:\033[0m " << bid.device_name 
-                  << " | \033[1mScore:\033[0m " << std::fixed << std::setprecision(3) << bid.score 
+                  << " | \033[1mLatency Score:\033[0m " << std::fixed << std::setprecision(3) << bid.score 
                   << " | \033[1mTokens:\033[0m " << bid.pred_tokens
                   << " | \033[1mNPU:\033[0m " << (bid.has_npu ? "Yes" : "No")
                   << (bid.has_npu && bid.free_npu ? " (Free)" : "");
@@ -852,6 +851,7 @@ BidResponse Orchestrator::select_best_device() {
         }
         std::cout << "\n";
         
+        // Priority 1: Free NPU devices (instant win)
         if (bid.has_npu && bid.free_npu) {
             Logger::log(Logger::INFO, config_.device_name, "✓ NPU device found: " + bid.device_name);
             std::cout << "\033[35m" << std::string(66, '-') << "\033[0m\n";
@@ -859,6 +859,7 @@ BidResponse Orchestrator::select_best_device() {
         }
     }
     
+    // Priority 2: Lowest latency score (TTFT + N_tokens/Speed)
     for (const auto& bid : bids_) {
         if (bid.score < best_score) {
             best_score = bid.score;
@@ -868,7 +869,8 @@ BidResponse Orchestrator::select_best_device() {
     
     std::cout << "\033[35m" << std::string(66, '-') << "\033[0m\n";
     if (!best.device_name.empty()) {
-        std::cout << "\033[1m\033[32m[WINNER]\033[0m " << best.device_name << " (score: " << std::fixed << std::setprecision(3) << best.score << ")\n\n";
+        std::cout << "\033[1m\033[32m[WINNER]\033[0m " << best.device_name 
+                  << " (latency score: " << std::fixed << std::setprecision(3) << best.score << "s)\n\n";
         Logger::log(Logger::INFO, config_.device_name, "✓ Winner: " + best.device_name + " (score: " + std::to_string(best.score) + ")");
     }
     

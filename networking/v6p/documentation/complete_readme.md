@@ -104,7 +104,7 @@ export ANDROID_NDK_HOME=/path/to/android-ndk
 **On Android Devices:**
 - Android 7.0+ (API 24+)
 - ADB debugging enabled
-- Multi-LinUCB solver deployed (`/data/local/tmp/multilin`)
+- Multi-LinUCB solver deployed (`/data/local/tmp/thompson`)
 - LLM runtime (llama.cpp or genie NPU)
 
 ### Installation Steps
@@ -336,17 +336,17 @@ adb start-server
 adb devices
 ```
 
-### Multilin Binary Missing
+### thompson Binary Missing
 
-**Problem**: "multilin binary not found"
+**Problem**: "thompson binary not found"
 
 ```bash
 # Check on device
-adb shell "ls -la /data/local/tmp/multilin"
+adb shell "ls -la /data/local/tmp/thompson"
 
 # If missing, deploy:
 cd device_scripts
-./deploy_multilin.sh
+./deploy_thompson.sh
 ```
 
 ### Logs Not Appearing

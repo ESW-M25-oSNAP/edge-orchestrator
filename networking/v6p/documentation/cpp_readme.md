@@ -26,7 +26,7 @@ mesh_network_cpp/
 1. **Socket** - TCP socket wrapper with timeout and reconnect support
 2. **DeviceConfig** - JSON configuration parser
 3. **MetricsCollector** - System metrics (CPU, RAM, NPU status)
-4. **MultiLinUCBSolver** - Interface to multilin binary
+4. **thompsonUCBSolver** - Interface to thompson binary
 5. **BidListener** - Listens for bid requests (port 5001)
 6. **FeedbackListener** - Receives feedback (port 5003)
 7. **Orchestrator** - Coordinates device selection

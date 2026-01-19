@@ -79,9 +79,9 @@ struct PendingBid {
 // Core Components
 // ============================================================================
 
-class MultiLinUCBSolver {
+class thompsonUCBSolver {
 public:
-    MultiLinUCBSolver(const std::string& bin_path);
+    thompsonUCBSolver(const std::string& bin_path);
     float score(float cpu_norm, float ram_norm, float prompt_norm, const std::string& prompt, int& pred_tokens);
     bool train(float cpu_norm, float ram_norm, float prompt_norm, float actual_ttft, float actual_speed);
     
@@ -148,7 +148,7 @@ private:
 
 class BidListener {
 public:
-    BidListener(const DeviceConfig& config, MetricsCollector& metrics, MultiLinUCBSolver& solver);
+    BidListener(const DeviceConfig& config, MetricsCollector& metrics, thompsonUCBSolver& solver);
     ~BidListener();
     void start();
     void stop();
@@ -156,7 +156,7 @@ public:
 private:
     DeviceConfig config_;
     MetricsCollector& metrics_;
-    MultiLinUCBSolver& solver_;
+    thompsonUCBSolver& solver_;
     bool running_;
     std::thread listener_thread_;
     std::thread exec_listener_thread_;
@@ -176,7 +176,7 @@ private:
 
 class FeedbackListener {
 public:
-    FeedbackListener(const DeviceConfig& config, MultiLinUCBSolver& solver);
+    FeedbackListener(const DeviceConfig& config, thompsonUCBSolver& solver);
     ~FeedbackListener();
     void start();
     void stop();
@@ -184,7 +184,7 @@ public:
     
 private:
     DeviceConfig config_;
-    MultiLinUCBSolver& solver_;
+    thompsonUCBSolver& solver_;
     bool running_;
     std::thread listener_thread_;
     
@@ -197,13 +197,13 @@ private:
 
 class Orchestrator {
 public:
-    Orchestrator(const DeviceConfig& config, MetricsCollector& metrics, MultiLinUCBSolver& solver);
+    Orchestrator(const DeviceConfig& config, MetricsCollector& metrics, thompsonUCBSolver& solver);
     bool run(const std::string& prompt, int prompt_length);
 
 private:
     DeviceConfig config_;
     MetricsCollector& metrics_;
-    MultiLinUCBSolver& solver_;
+    thompsonUCBSolver& solver_;
     std::vector<BidResponse> bids_;
 
     // Matches CPP implementation signature

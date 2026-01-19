@@ -36,8 +36,8 @@ target_link_libraries(mesh_node Threads::Threads)
 add_executable(orchestrator ${ORCHESTRATOR_SOURCES})
 target_link_libraries(orchestrator Threads::Threads)
 
-add_executable(multilin ../core_implementation/multi_linucb_solver.cpp)
-target_link_libraries(multilin Threads::Threads)
+add_executable(thompson ../core_implementation/thompson_solver.cpp)
+target_link_libraries(thompson Threads::Threads)
 
 
 
@@ -52,7 +52,7 @@ if(ANDROID)
     find_library(log-lib log)
     target_link_libraries(mesh_node ${log-lib})
     target_link_libraries(orchestrator ${log-lib})
-    target_link_libraries(multilin ${log-lib})
+    target_link_libraries(thompson ${log-lib})
     
     # Set Android-specific compile definitions
     add_definitions(-DANDROID_BUILD)

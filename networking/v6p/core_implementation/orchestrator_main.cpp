@@ -19,7 +19,7 @@ int main(int argc, char* argv[]) {
     
     std::string mesh_dir = "/data/local/tmp/mesh_network";
     std::string npu_flag_file = mesh_dir + "/npu_free.flag";
-    std::string multilin_bin = "/data/local/tmp/multilin";
+    std::string thompson_bin = "/data/local/tmp/thompson";
     
     // Load configuration
     DeviceConfig config;
@@ -34,7 +34,7 @@ int main(int argc, char* argv[]) {
     
     // Initialize components
     MetricsCollector metrics(config_file, npu_flag_file);
-    MultiLinUCBSolver solver(multilin_bin);
+    thompsonUCBSolver solver(thompson_bin);
     
     // Create orchestrator
     Orchestrator orchestrator(config, metrics, solver);

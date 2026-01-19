@@ -57,20 +57,20 @@ for SERIAL in $DEVICES; do
     # Push executables
     adb -s "$SERIAL" push "$BUILD_DIR/mesh_node" "$MESH_DIR/" > /dev/null 2>&1
     adb -s "$SERIAL" push "$BUILD_DIR/orchestrator" "$MESH_DIR/" > /dev/null 2>&1
-    adb -s "$SERIAL" push "$BUILD_DIR/multilin" "$MESH_DIR/" > /dev/null 2>&1
+    adb -s "$SERIAL" push "$BUILD_DIR/thompson" "$MESH_DIR/" > /dev/null 2>&1
     
     # Set permissions
     adb -s "$SERIAL" shell "chmod +x $MESH_DIR/mesh_node" 2>/dev/null
     adb -s "$SERIAL" shell "chmod +x $MESH_DIR/orchestrator" 2>/dev/null
-    adb -s "$SERIAL" shell "chmod +x $MESH_DIR/multilin" 2>/dev/null
+    adb -s "$SERIAL" shell "chmod +x $MESH_DIR/thompson" 2>/dev/null
     
-    # Check if multilin exists
-    MULTILIN_EXISTS=$(adb -s "$SERIAL" shell "test -f /data/local/tmp/multilin && echo yes || echo no" | tr -d '\r')
+    # Check if thompson exists
+    thompson_EXISTS=$(adb -s "$SERIAL" shell "test -f /data/local/tmp/thompson && echo yes || echo no" | tr -d '\r')
     
-    if [ "$MULTILIN_EXISTS" = "no" ]; then
-        echo "  ⚠️  Warning: multilin binary not found"
+    if [ "$thompson_EXISTS" = "no" ]; then
+        echo "  ⚠️  Warning: thompson binary not found"
     else
-        echo "  ✓ Multilin found"
+        echo "  ✓ thompson found"
     fi
     
     echo "  ✓ Deployed to $DEVICE_NAME"
