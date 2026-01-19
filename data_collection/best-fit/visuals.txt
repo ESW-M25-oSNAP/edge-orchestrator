@@ -1,0 +1,16 @@
+jan2026-v1 - ttft visualisation
+
+          cpu_load  ram_load  ttft_sec
+cpu_load  1.000000 -0.014836  0.527108
+ram_load -0.014836  1.000000  0.069209
+ttft_sec  0.527108  0.069209  1.000000
+
+
+
+
+jan2026-v1 - ss visualisation
+
+                  cpu_load  ram_load  stream_speed_tps
+cpu_load          1.000000 -0.014836         -0.753313
+ram_load         -0.014836  1.000000         -0.149617
+stream_speed_tps -0.753313 -0.149617          1.000000
