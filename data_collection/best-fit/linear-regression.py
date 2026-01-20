@@ -7,7 +7,7 @@ import numpy as np
 df = pd.read_csv('jan2026-v1.csv')
 
 # Prepare features (X) and target (y)
-X = df[['cpu_load', 'ram_load']]
+X = df[['cpu_load', 'ram_load', 'prompt_length']]
 y = df['stream_speed_tps']
 
 # Create and fit the model
@@ -24,6 +24,7 @@ print(f"R² Score: {r2_score(y, y_pred)}")
 print(f"RMSE: {np.sqrt(mean_squared_error(y, y_pred))}")
 
 # Your best fit function:
-print(f"\nstream_speed_tps = {model.intercept_:.4f} + "
+print(f"\stream_speed_tps = {model.intercept_:.4f} + "
       f"{model.coef_[0]:.4f}*cpu_load + "
-      f"{model.coef_[1]:.4f}*ram_load")
+      f"{model.coef_[1]:.4f}*ram_load + "
+      f"{model.coef_[2]:.4f}*prompt_length")
