@@ -72,7 +72,7 @@ std::vector<std::string> get_connected_devices() {
     return devices;
 }
 
-// Trigger orchestration on a specific device
+// Trigger orchestration on a specific device with live streaming output
 bool trigger_orchestration(const std::string& device_id, const std::string& prompt) {
     std::cout << CYAN << "Triggering orchestration on device: " << device_id << RESET << std::endl;
     std::cout << YELLOW << "Prompt: " << prompt << RESET << std::endl << std::endl;
@@ -90,24 +90,40 @@ bool trigger_orchestration(const std::string& device_id, const std::string& prom
     // LLM execution can take 180+ seconds, so set timeout to 240 seconds
     std::string cmd = "adb -s " + device_id + 
                      " shell 'cd /data/local/tmp/mesh_network && export LD_LIBRARY_PATH=/data/local/tmp:$LD_LIBRARY_PATH && timeout 240 ./orchestrator device_config.json \"" + 
-                     escaped_prompt + "\" || true; sleep 1; exit 0'";
+                     escaped_prompt + "\" 2>&1 || true; sleep 1; exit 0'";
     
     std::cout << BLUE << "Executing command (240s timeout)..." << RESET << std::endl;
+    std::cout << "\n" << BOLD << CYAN << "╔════════════════════════════════════════════════════════════════╗" << RESET << std::endl;
+    std::cout << BOLD << CYAN << "║                     LIVE ORCHESTRATION OUTPUT                   ║" << RESET << std::endl;
+    std::cout << BOLD << CYAN << "╚════════════════════════════════════════════════════════════════╝" << RESET << std::endl;
     
     try {
-        // Execute the command and capture output with outer timeout
-        std::string output = exec_command(cmd);
+        // Execute the command with real-time output streaming
+        FILE* pipe = popen(cmd.c_str(), "r");
+        if (!pipe) {
+            throw std::runtime_error("popen() failed!");
+        }
         
-        std::cout << GREEN << "✓ Command executed" << RESET << std::endl;
-        std::cout << "\n" << BOLD << CYAN << "╔════════════════════════════════════════════════════════════════╗" << RESET << std::endl;
-        std::cout << BOLD << CYAN << "║                     ORCHESTRATION OUTPUT                        ║" << RESET << std::endl;
-        std::cout << BOLD << CYAN << "╚════════════════════════════════════════════════════════════════╝" << RESET << std::endl;
-        std::cout << output << std::endl;
-        std::cout << BOLD << CYAN << "╔════════════════════════════════════════════════════════════════╗" << RESET << std::endl;
+        // Stream output line by line in real-time
+        char buffer[512];
+        while (fgets(buffer, sizeof(buffer), pipe) != nullptr) {
+            // Print each line immediately as it arrives
+            std::cout << buffer << std::flush;
+        }
+        
+        int exit_code = pclose(pipe);
+        
+        std::cout << BOLD << CYAN << "\n╔════════════════════════════════════════════════════════════════╗" << RESET << std::endl;
         std::cout << BOLD << CYAN << "║                    ORCHESTRATION COMPLETE                       ║" << RESET << std::endl;
         std::cout << BOLD << CYAN << "╚════════════════════════════════════════════════════════════════╝" << RESET << std::endl;
         
-        return true;
+        if (exit_code == 0) {
+            std::cout << GREEN << "✓ Command executed successfully" << RESET << std::endl;
+            return true;
+        } else {
+            std::cout << YELLOW << "⚠ Command exited with code: " << exit_code << RESET << std::endl;
+            return false;
+        }
     } catch (const std::exception& e) {
         std::cerr << RED << "✗ Error executing command: " << e.what() << RESET << std::endl;
         return false;

@@ -10,6 +10,10 @@
 #include <memory>
 #include <stdexcept>
 #include <cstdio>
+#include <map>
+#include <mutex>
+#include <atomic>
+#include <csignal>
 
 // Device information structure
 struct DeviceInfo {
@@ -18,8 +22,11 @@ struct DeviceInfo {
     std::string status;
     std::string last_seen;
     int message_count;
+    int last_line_read;  // Track which line we last read
     std::string latest_message;
     std::string color;
+    float cpu_load;
+    float ram_usage;
 };
 
 // ANSI color codes
@@ -32,10 +39,20 @@ const std::string CYAN = "\033[36m";
 const std::string MAGENTA = "\033[35m";
 const std::string WHITE = "\033[37m";
 const std::string BOLD = "\033[1m";
+const std::string BRIGHT_GREEN = "\033[92m";
+const std::string BRIGHT_CYAN = "\033[96m";
+const std::string BRIGHT_YELLOW = "\033[93m";
+const std::string BRIGHT_MAGENTA = "\033[95m";
+const std::string BRIGHT_BLUE = "\033[94m";
+const std::string DIM = "\033[2m";
 
-// Device color mapping
+// Global state for streaming logs
+std::mutex log_mutex;
+std::atomic<bool> keep_running(true);
+
+// Device color mapping (brighter colors for better visibility)
 std::string get_device_color(int index) {
-    const std::string colors[] = {GREEN, CYAN, YELLOW, MAGENTA, BLUE};
+    const std::string colors[] = {BRIGHT_GREEN, BRIGHT_CYAN, BRIGHT_YELLOW, BRIGHT_MAGENTA, BRIGHT_BLUE};
     return colors[index % 5];
 }
 
@@ -152,88 +169,260 @@ int get_message_count(const std::string& device_id) {
     }
 }
 
-// Display device information
-void display_devices(const std::vector<DeviceInfo>& devices) {
-    clear_screen();
+// Get CPU load from device
+float get_cpu_load(const std::string& device_id) {
+    try {
+        std::string cmd = "adb -s " + device_id + " shell 'cat /proc/stat 2>/dev/null | head -1'";
+        std::string stat = exec_command(cmd);
+        
+        // Parse cpu line: cpu user nice system idle ...
+        std::istringstream iss(stat);
+        std::string cpu_label;
+        long user, nice, system, idle;
+        iss >> cpu_label >> user >> nice >> system >> idle;
+        
+        long total = user + nice + system + idle;
+        if (total > 0) {
+            return ((float)(total - idle) / total) * 100.0f;
+        }
+    } catch (const std::exception&) {}
+    return 0.0f;
+}
+
+// Get RAM usage from device
+float get_ram_usage(const std::string& device_id) {
+    try {
+        std::string cmd = "adb -s " + device_id + " shell 'cat /proc/meminfo 2>/dev/null | head -3'";
+        std::string meminfo = exec_command(cmd);
+        
+        long total = 0, free = 0, available = 0;
+        std::istringstream iss(meminfo);
+        std::string line;
+        
+        while (std::getline(iss, line)) {
+            if (line.find("MemTotal") != std::string::npos) {
+                sscanf(line.c_str(), "MemTotal: %ld", &total);
+            } else if (line.find("MemFree") != std::string::npos) {
+                sscanf(line.c_str(), "MemFree: %ld", &free);
+            } else if (line.find("MemAvailable") != std::string::npos) {
+                sscanf(line.c_str(), "MemAvailable: %ld", &available);
+            }
+        }
+        
+        if (total > 0) {
+            long used = total - available;
+            return ((float)used / total) * 100.0f;
+        }
+    } catch (const std::exception&) {}
+    return 0.0f;
+}
+
+// Stream new log lines from device
+std::vector<std::string> get_new_log_lines(const std::string& device_id, int& last_line_read) {
+    std::vector<std::string> new_lines;
     
+    try {
+        // Get total line count
+        int total_lines = get_message_count(device_id);
+        
+        if (total_lines > last_line_read) {
+            // Read only new lines (from last_line_read+1 onwards)
+            int lines_to_read = total_lines - last_line_read;
+            std::string cmd = "adb -s " + device_id + " shell 'cat /data/local/tmp/mesh_network/mesh_node.log /data/local/tmp/mesh_network/orchestrator.log 2>/dev/null | tail -" + std::to_string(lines_to_read) + "'";
+            std::string output = exec_command(cmd);
+            
+            std::istringstream stream(output);
+            std::string line;
+            
+            while (std::getline(stream, line)) {
+                if (!line.empty()) {
+                    new_lines.push_back(line);
+                }
+            }
+            
+            last_line_read = total_lines;
+        }
+    } catch (const std::exception& e) {
+        // Ignore errors
+    }
+    
+    return new_lines;
+}
+
+// Parse and format log line with enhancements
+std::string format_log_line(const std::string& line, const std::string& device_color, const std::string& device_id) {
+    std::ostringstream formatted;
+    
+    // Extract timestamp if present
+    std::string timestamp = "";
+    std::string rest = line;
+    
+    if (line.length() > 19 && line[4] == '-' && line[7] == '-' && line[10] == ' ') {
+        timestamp = line.substr(0, 19);  // "YYYY-MM-DD HH:MM:SS"
+        rest = line.substr(20);
+    }
+    
+    formatted << DIM << timestamp << RESET << " ";
+    formatted << device_color << "[" << device_id << "]" << RESET << " ";
+    
+    // Highlight different log types
+    if (rest.find("[BID]") != std::string::npos || rest.find("Bid") != std::string::npos || 
+        rest.find("score:") != std::string::npos || rest.find("bid") != std::string::npos) {
+        formatted << YELLOW << rest << RESET;
+    } else if (rest.find("[ORCH]") != std::string::npos || rest.find("Orchestrat") != std::string::npos ||
+               rest.find("Winner") != std::string::npos || rest.find("WINNER") != std::string::npos) {
+        formatted << CYAN << rest << RESET;
+    } else if (rest.find("[NPU EXEC]") != std::string::npos || rest.find("NPU") != std::string::npos) {
+        formatted << MAGENTA << rest << RESET;
+    } else if (rest.find("[CPU EXEC]") != std::string::npos) {
+        formatted << BLUE << rest << RESET;
+    } else if (rest.find("[FDBK]") != std::string::npos || rest.find("Feedback") != std::string::npos) {
+        formatted << GREEN << rest << RESET;
+    } else if (rest.find("[ERROR]") != std::string::npos || rest.find("Error") != std::string::npos || 
+               rest.find("Failed") != std::string::npos) {
+        formatted << RED << rest << RESET;
+    } else if (rest.find("CPU Load:") != std::string::npos || rest.find("cpu_load") != std::string::npos ||
+               rest.find("RAM") != std::string::npos || rest.find("ram") != std::string::npos) {
+        formatted << BRIGHT_YELLOW << rest << RESET;
+    } else {
+        formatted << rest;
+    }
+    
+    return formatted.str();
+}
+
+// Display device information in header (once)
+void display_full_header(const std::vector<DeviceInfo>& devices) {
     std::cout << BOLD << CYAN;
     std::cout << "╔════════════════════════════════════════════════════════════════════════════════╗\n";
-    std::cout << "║                      MESH NETWORK DEVICE MONITOR                              ║\n";
+    std::cout << "║                   MESH NETWORK LIVE STREAM MONITOR                            ║\n";
     std::cout << "╚════════════════════════════════════════════════════════════════════════════════╝\n";
     std::cout << RESET;
     
-    std::cout << YELLOW << "Last Update: " << get_timestamp() << RESET;
-    std::cout << " | " << GREEN << "Connected Devices: " << devices.size() << RESET << "\n\n";
+    std::cout << YELLOW << "Time: " << get_timestamp() << RESET;
+    std::cout << " | " << GREEN << "Devices: " << devices.size() << RESET;
     
-    if (devices.empty()) {
-        std::cout << RED << "No devices connected. Please connect devices via ADB.\n" << RESET;
-        std::cout << YELLOW << "\nPlease connect devices using 'adb connect <ip_address>'" << RESET << std::endl;
-        return;
+    // Show device status with CPU/RAM
+    std::cout << " | ";
+    for (size_t i = 0; i < devices.size(); i++) {
+        if (i > 0) std::cout << ", ";
+        std::cout << devices[i].color << devices[i].device_id.substr(0, 8) << RESET;
+        std::cout << " (CPU:" << std::fixed << std::setprecision(0) << devices[i].cpu_load << "%";
+        std::cout << " RAM:" << std::fixed << std::setprecision(0) << devices[i].ram_usage << "%)";
     }
     
-    // Table header
-    std::cout << BOLD;
-    std::cout << std::left 
-              << std::setw(20) << "DEVICE ID"
-              << std::setw(18) << "IP ADDRESS"
-              << std::setw(10) << "STATUS"
-              << std::setw(10) << "MESSAGES"
-              << "LATEST LOG\n";
-    std::cout << std::string(100, '-') << "\n";
-    std::cout << RESET;
-    
-    // Device rows
-    for (const auto& device : devices) {
-        std::string status_color = device.status == "online" ? GREEN : RED;
-        
-        std::cout << device.color << std::left
-                  << std::setw(20) << device.device_id
-                  << std::setw(18) << device.ip_address << RESET
-                  << status_color << std::setw(10) << device.status << RESET
-                  << std::setw(10) << device.message_count
-                  << device.color << device.latest_message.substr(0, 50) << RESET;
-        
-        if (device.latest_message.length() > 50) {
-            std::cout << "...";
-        }
-        std::cout << "\n";
-    }
-    
-    std::cout << "\n" << CYAN;
-    std::cout << "Press Ctrl+C to exit | Refreshing every 2 seconds...\n";
-    std::cout << RESET;
+    std::cout << "\n" << std::string(90, '-') << "\n" << std::flush;
 }
 
-// Main monitoring loop
+// Update only the status line (no full header)
+void update_status_line(const std::vector<DeviceInfo>& devices) {
+    std::cout << "\r" << YELLOW << "Time: " << get_timestamp() << RESET;
+    std::cout << " | " << GREEN << "Devices: " << devices.size() << RESET;
+    
+    // Show device status with CPU/RAM
+    std::cout << " | ";
+    for (size_t i = 0; i < devices.size(); i++) {
+        if (i > 0) std::cout << ", ";
+        std::cout << devices[i].color << devices[i].device_id.substr(0, 8) << RESET;
+        std::cout << " (CPU:" << std::fixed << std::setprecision(0) << devices[i].cpu_load << "%";
+        std::cout << " RAM:" << std::fixed << std::setprecision(0) << devices[i].ram_usage << "%)";
+    }
+    
+    std::cout << "          " << std::flush;  // Clear any trailing characters
+}
+
+// Main monitoring loop with live streaming
 void monitor_devices() {
-    while (true) {
+    std::map<std::string, int> device_line_trackers;  // Track last line read per device
+    bool first_run = true;
+    
+    while (keep_running) {
         std::vector<std::string> device_ids = get_connected_devices();
         std::vector<DeviceInfo> devices;
         
-        int device_index = 0;
-        for (const auto& device_id : device_ids) {
-            DeviceInfo info;
-            info.device_id = device_id;
-            info.ip_address = get_device_ip(device_id);
-            info.status = "online";
-            info.last_seen = get_timestamp();
-            info.message_count = get_message_count(device_id);
-            info.latest_message = get_latest_log(device_id);
-            info.color = get_device_color(device_index++);
-            
-            devices.push_back(info);
+        if (device_ids.empty()) {
+            if (first_run) {
+                std::cout << RED << "No devices connected. Please connect devices via ADB.\n" << RESET;
+                std::cout << YELLOW << "Waiting for devices...\n" << RESET << std::flush;
+                first_run = false;
+            }
+            std::this_thread::sleep_for(std::chrono::seconds(2));
+            continue;
         }
         
-        display_devices(devices);
+        // Update header every 10 iterations (~10 seconds)
+        static int iteration_counter = 0;
+        if (first_run || iteration_counter % 10 == 0) {
+            int device_index = 0;
+            for (const auto& device_id : device_ids) {
+                DeviceInfo info;
+                info.device_id = device_id;
+                info.ip_address = get_device_ip(device_id);
+                info.status = "online";
+                info.cpu_load = get_cpu_load(device_id);
+                info.ram_usage = get_ram_usage(device_id);
+                info.color = get_device_color(device_index++);
+                
+                // Initialize tracker if new device
+                if (device_line_trackers.find(device_id) == device_line_trackers.end()) {
+                    device_line_trackers[device_id] = 0;
+                }
+                
+                devices.push_back(info);
+            }
+            
+            if (first_run) {
+                clear_screen();
+                display_full_header(devices);
+                first_run = false;
+            } else {
+                // Just update the status line
+                update_status_line(devices);
+            }
+        } else {
+            // Update status line on non-header iterations
+            int device_index = 0;
+            for (const auto& device_id : device_ids) {
+                DeviceInfo info;
+                info.device_id = device_id;
+                info.cpu_load = get_cpu_load(device_id);
+                info.ram_usage = get_ram_usage(device_id);
+                info.color = get_device_color(device_index++);
+                devices.push_back(info);
+            }
+            update_status_line(devices);
+        }
+        iteration_counter++;
         
-        std::this_thread::sleep_for(std::chrono::seconds(2));
+        // Stream new log lines from all devices
+        int device_index = 0;
+        bool printed_newline = false;
+        for (const auto& device_id : device_ids) {
+            std::string color = get_device_color(device_index++);
+            std::vector<std::string> new_lines = get_new_log_lines(device_id, device_line_trackers[device_id]);
+            
+            std::lock_guard<std::mutex> lock(log_mutex);
+            for (const auto& line : new_lines) {
+                if (!printed_newline) {
+                    std::cout << "\n";  // Move to new line after status update
+                    printed_newline = true;
+                }
+                std::cout << format_log_line(line, color, device_id.substr(0, 8)) << "\n" << std::flush;
+            }
+        }
+        
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
     }
 }
 
 int main() {
+    // Setup signal handler for graceful exit
+    signal(SIGINT, [](int) { keep_running = false; });
+    
     std::cout << BOLD << GREEN;
     std::cout << "\n╔════════════════════════════════════════════════════════════════╗\n";
-    std::cout << "║     Mesh Network Live Monitor - Starting...                   ║\n";
+    std::cout << "║     Mesh Network Live Stream Monitor - Starting...            ║\n";
+    std::cout << "║     Streaming ALL device logs in real-time...                 ║\n";
     std::cout << "╚════════════════════════════════════════════════════════════════╝\n\n";
     std::cout << RESET;
     
@@ -248,5 +437,6 @@ int main() {
         return 1;
     }
     
+    std::cout << "\n" << YELLOW << "Monitor stopped gracefully.\n" << RESET;
     return 0;
 }
