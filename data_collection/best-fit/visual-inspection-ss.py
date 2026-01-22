@@ -4,8 +4,8 @@ import seaborn as sns
 
 df = pd.read_csv('jan2026-v1.csv')
 
-fig, axes = plt.subplots(1, 2, figsize=(10, 4))
-features = ['cpu_load', 'ram_load']
+fig, axes = plt.subplots(1, 3, figsize=(15, 4))
+features = ['cpu_load', 'ram_load', 'prompt_length']
 
 for i, feature in enumerate(features):
     axes[i].scatter(df[feature], df['stream_speed_tps'], alpha=0.5)
@@ -17,5 +17,5 @@ plt.tight_layout()
 plt.show()
 
 # Correlation matrix
-correlation = df[['cpu_load', 'ram_load', 'stream_speed_tps']].corr()
+correlation = df[['cpu_load', 'ram_load', 'prompt_length', 'stream_speed_tps']].corr()
 print(correlation)
