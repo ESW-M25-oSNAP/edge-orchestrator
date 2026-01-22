@@ -493,6 +493,13 @@ void BidListener::handle_bid_request(const BidRequest& request) {
     response.free_npu = metrics.free_npu;
     response.pred_tokens = pred_tokens;
     
+    // Enhanced logging with CPU/RAM metrics
+    std::ostringstream metrics_log;
+    metrics_log << "[BID] Calculated score: " << std::fixed << std::setprecision(2) << score 
+                << " | CPU: " << (metrics.cpu_load) << "% | RAM: " << (metrics.ram_percent) 
+                << "% | Tokens: " << pred_tokens << " | NPU: " << (metrics.free_npu ? "Free" : "Busy");
+    Logger::log(Logger::INFO, config_.device_name, metrics_log.str());
+    
     std::string orchestrator_ip;
     for (const auto& peer : config_.peers) { if (peer.name == request.from_device) { orchestrator_ip = peer.ip; break; } }
     if (orchestrator_ip.empty() && request.from_device == config_.device_name) { orchestrator_ip = "127.0.0.1"; }
@@ -524,7 +531,7 @@ bool BidListener::send_bid_response(const std::string& orchestrator_ip, const Bi
 }
 
 void BidListener::execute_npu_prompt(const std::string& prompt) {
-    Logger::log(Logger::INFO, config_.device_name, "[NPU EXEC] Starting execution");
+    Logger::log(Logger::INFO, config_.device_name, "[NPU EXEC] Starting NPU execution...");
     metrics_.set_npu_free(false);
     std::string formatted = "<|begin_of_text|><|start_header_id|>user<|end_header_id|>\n\n" + prompt + "<|eot_id|><|start_header_id|>assistant<|end_header_id|>";
     std::ostringstream cmd;
@@ -532,33 +539,67 @@ void BidListener::execute_npu_prompt(const std::string& prompt) {
     cmd << "cd /data/local/tmp/genie-bundle && "
         << "export LD_LIBRARY_PATH=/data/local/tmp/genie-bundle && "
         << "export ADSP_LIBRARY_PATH=/data/local/tmp/genie-bundle/hexagon-v75/unsigned && "
-        << "./genie-t2t-run -c genie_config.json -p \"" << formatted << "\" 2>&1 | tail -20";
+        << "./genie-t2t-run -c genie_config.json -p \"" << formatted << "\" 2>&1";
     
     FILE* pipe = popen(cmd.str().c_str(), "r");
     if (pipe) { 
-        char buffer[256]; 
-        while (fgets(buffer, sizeof(buffer), pipe)) { /* Consume output to avoid blocking */ }
+        char buffer[256];
+        bool logged_generation = false;
+        while (fgets(buffer, sizeof(buffer), pipe)) {
+            // Log only key milestones, not every line of output
+            if (!logged_generation) {
+                std::string check(buffer);
+                if (check.find("Generating") != std::string::npos) {
+                    Logger::log(Logger::INFO, config_.device_name, "[NPU EXEC] Model loaded, generation started");
+                    logged_generation = true;
+                }
+            }
+        }
         pclose(pipe); 
-        Logger::log(Logger::INFO, config_.device_name, "[NPU EXEC] Complete"); 
+        Logger::log(Logger::INFO, config_.device_name, "[NPU EXEC] ✓ Execution completed"); 
     }
     metrics_.set_npu_free(true);
 }
 
 void BidListener::execute_cpu_prompt(const std::string& prompt) {
-    Logger::log(Logger::INFO, config_.device_name, "[CPU EXEC] Starting execution");
+    Logger::log(Logger::INFO, config_.device_name, "[CPU EXEC] Starting CPU execution...");
     std::ostringstream cmd;
     // FIX: Using absolute path to prevent dynamic linking errors
-    // OPTIMIZATION: Reduced tokens to 128, batch to 256, threads to 2 to prevent thermal issues
     cmd << "cd /data/local/tmp/cppllama-bundle/llama.cpp && "
         << "export LD_LIBRARY_PATH=/data/local/tmp/cppllama-bundle/llama.cpp/build/bin && "
         << "./build/bin/llama-cli -m models/llama-3.2-3b-instruct-q4_k_m.gguf "
         << "-p \"" << prompt << "\" -n 128 -b 256 -t 2 -no-cnv 2>&1";
+    
     FILE* pipe = popen(cmd.str().c_str(), "r");
     if (pipe) { 
-        char buffer[256]; 
-        while (fgets(buffer, sizeof(buffer), pipe)) { /* Consume output to avoid blocking */ } 
+        char buffer[256];
+        bool logged_generation = false;
+        bool in_generation = false;
+        
+        while (fgets(buffer, sizeof(buffer), pipe)) {
+            std::string output_line = buffer;
+            if (!output_line.empty() && output_line.back() == '\n') {
+                output_line.pop_back();
+            }
+            
+            // Detect start of generation
+            if (output_line.find("generate:") == 0) {
+                in_generation = true;
+                if (!logged_generation) {
+                    Logger::log(Logger::INFO, config_.device_name, "[CPU EXEC] Model loaded, generation started");
+                    logged_generation = true;
+                }
+                continue;
+            }
+            
+            // Stop logging when generation ends
+            if (output_line.find("llama_perf") != std::string::npos) {
+                in_generation = false;
+                break;
+            }
+        }
         pclose(pipe); 
-        Logger::log(Logger::INFO, config_.device_name, "[CPU EXEC] Complete"); 
+        Logger::log(Logger::INFO, config_.device_name, "[CPU EXEC] ✓ Execution completed"); 
     }
 }
 
@@ -619,9 +660,11 @@ bool Orchestrator::run(const std::string& prompt, int prompt_length) {
     
     float self_score = solver_.score(cpu_norm, ram_norm, prompt_norm, prompt, self_pred_tokens);
     
-    Logger::log(Logger::INFO, config_.device_name, 
-               "Self score: " + std::to_string(self_score) + 
-               " (pred_tokens: " + std::to_string(self_pred_tokens) + ")");
+    std::ostringstream self_metrics_log;
+    self_metrics_log << "[ORCH] Self score calculated: " << std::fixed << std::setprecision(2) 
+                     << self_score << " | CPU: " << self_metrics.cpu_load << "% | RAM: " 
+                     << self_metrics.ram_percent << "% | Predicted tokens: " << self_pred_tokens;
+    Logger::log(Logger::INFO, config_.device_name, self_metrics_log.str());
 
     BidResponse self_bid;
     self_bid.device_name = config_.device_name;
@@ -718,7 +761,7 @@ bool Orchestrator::try_self_npu_execution(const std::string& prompt) {
     
     if (metrics.has_npu && metrics.free_npu) {
         Logger::log(Logger::INFO, config_.device_name, 
-                   "✓ Self has free NPU - executing locally");
+                   "[ORCH] ✓ Self has free NPU - executing locally");
         
         // Match Bash output format for NPU
         std::cout << "\n✓ Winner: " << config_.device_name << " (NPU - Local)\n\n";
@@ -734,19 +777,38 @@ bool Orchestrator::try_self_npu_execution(const std::string& prompt) {
         cmd << "cd /data/local/tmp/genie-bundle && "
             << "export LD_LIBRARY_PATH=/data/local/tmp/genie-bundle && "
             << "export ADSP_LIBRARY_PATH=/data/local/tmp/genie-bundle/hexagon-v75/unsigned && "
-            << "./genie-t2t-run -c genie_config.json -p \"" << formatted << "\" 2>&1 | tail -20";
+            << "./genie-t2t-run -c genie_config.json -p \"" << formatted << "\" 2>&1";
 
         auto start = std::chrono::steady_clock::now();
+        
+        Logger::log(Logger::INFO, config_.device_name, "[NPU EXEC] Starting NPU execution...");
+        
+        std::cout << "\n\033[1m[RAW LIVE MODEL OUTPUT - Unfiltered]\033[0m\n";
+        std::cout << std::string(66, '-') << "\n";
+        std::cout << "\033[35m"; // Magenta color for NPU
         
         FILE* pipe = popen(cmd.str().c_str(), "r");
         std::string result = "";
         if (pipe) {
             char buffer[256];
+            bool logged_generation = false;
             while (fgets(buffer, sizeof(buffer), pipe)) {
+                // Print RAW output immediately - no processing
+                std::cout << buffer << std::flush;
+                
                 result += buffer;
+                
+                // Log only key milestones to monitor, not every line
+                if (!logged_generation && result.find("Generating") != std::string::npos) {
+                    Logger::log(Logger::INFO, config_.device_name, "[NPU EXEC] Model loaded, generation started");
+                    logged_generation = true;
+                }
             }
             pclose(pipe);
         }
+        
+        std::cout << "\033[0m"; // Reset color
+        std::cout << std::string(66, '-') << "\n";
         
         auto end = std::chrono::steady_clock::now();
         float latency = std::chrono::duration<float>(end - start).count();
@@ -754,8 +816,11 @@ bool Orchestrator::try_self_npu_execution(const std::string& prompt) {
         metrics_.set_npu_free(true);
 
         std::cout << "=========================================\n";
-        std::cout << "✓ NPU execution initiated on self (latency: " << latency << "s)\n";
+        std::cout << "✓ NPU execution completed (latency: " << latency << "s)\n";
         std::cout << "=========================================\n\n";
+        
+        Logger::log(Logger::INFO, config_.device_name, 
+                   "[NPU EXEC] ✓ Execution completed in " + std::to_string(latency) + "s");
         
         return true;
     }
@@ -790,7 +855,7 @@ bool Orchestrator::collect_bid_responses(int timeout_sec, int expected_count) {
         return false;
     }
     
-    Logger::log(Logger::INFO, config_.device_name, "Listening for bid responses on port 5002 (expecting " + std::to_string(expected_count) + " peer bid(s))");
+    Logger::log(Logger::INFO, config_.device_name, "[ORCH] Listening for bid responses on port 5002 (expecting " + std::to_string(expected_count) + " peer bid(s))");
     
     // Set socket timeout to 1 second so accept() doesn't block forever
     listener.set_timeout(1);
@@ -811,14 +876,20 @@ bool Orchestrator::collect_bid_responses(int timeout_sec, int expected_count) {
                     BidResponse bid = BidResponse::parse(data);
                     bids_.push_back(bid);
                     peer_bids_received++;
-                    Logger::log(Logger::INFO, config_.device_name, "✓ Received bid from " + bid.device_name + " (score: " + std::to_string(bid.score) + ")");
+                    
+                    std::ostringstream bid_log;
+                    bid_log << "[ORCH] Received bid from " << bid.device_name << " | Score: " 
+                            << std::fixed << std::setprecision(2) << bid.score 
+                            << " | Tokens: " << bid.pred_tokens 
+                            << " | NPU: " << (bid.has_npu ? (bid.free_npu ? "Free" : "Busy") : "No");
+                    Logger::log(Logger::INFO, config_.device_name, bid_log.str());
                 }
             }
         }
         
         // Early exit: if we've received all expected peer bids and waited 500ms since start, proceed
         if (std::chrono::steady_clock::now() > early_exit && peer_bids_received >= expected_count) {
-            Logger::log(Logger::INFO, config_.device_name, "Early exit: received all " + std::to_string(peer_bids_received) + " peer bid(s)");
+            Logger::log(Logger::INFO, config_.device_name, "[ORCH] Early exit: received all " + std::to_string(peer_bids_received) + " peer bid(s)");
             break;
         }
         
@@ -826,7 +897,7 @@ bool Orchestrator::collect_bid_responses(int timeout_sec, int expected_count) {
     }
     
     if (peer_bids_received == 0 && expected_count > 0) {
-        Logger::log(Logger::WARNING, config_.device_name, "No peer bids received after " + std::to_string(timeout_sec) + "s, continuing with self bid only");
+        Logger::log(Logger::WARNING, config_.device_name, "[ORCH] No peer bids received after " + std::to_string(timeout_sec) + "s, continuing with self bid only");
     }
     
     return true;
@@ -902,13 +973,17 @@ bool Orchestrator::execute_on_npu_device(const BidResponse& winner, const std::s
     return false;
 }
 
-// Updated to return output text
+// RAW LIVE STREAMING - Show everything as it happens
 bool Orchestrator::execute_on_cpu(const std::string& prompt, float& latency, std::string& output_text) {
     auto start = std::chrono::steady_clock::now();
     
+    Logger::log(Logger::INFO, config_.device_name, "[CPU EXEC] Starting CPU execution...");
+    
+    std::cout << "\n\033[1;36m⚙ Execution started\033[0m\n";
+    std::cout << "\033[36mLoading model";
+    std::cout << std::flush;
+    
     std::ostringstream cmd;
-    // FIX: Using absolute path to prevent dynamic linking errors
-    // OPTIMIZATION: Reduced token generation from 1000 to 128, batch size from 2048 to 256, threads to 2
     cmd << "cd /data/local/tmp/cppllama-bundle/llama.cpp && "
         << "export LD_LIBRARY_PATH=/data/local/tmp/cppllama-bundle/llama.cpp/build/bin && "
         << "./build/bin/llama-cli -m models/llama-3.2-3b-instruct-q4_k_m.gguf "
@@ -917,35 +992,76 @@ bool Orchestrator::execute_on_cpu(const std::string& prompt, float& latency, std
     FILE* pipe = popen(cmd.str().c_str(), "r");
     if (!pipe) return false;
     
-    // Capture ALL output from the LLM
+    // Track loading state
     std::vector<std::string> all_lines;
     char buffer[512];
+    bool in_generation = false;
+    bool logged_generation_start = false;
+    bool model_loaded = false;
+    int dot_count = 0;
     
     while (fgets(buffer, sizeof(buffer), pipe)) {
         std::string line(buffer);
-        // Remove trailing newline
         if (!line.empty() && line.back() == '\n') line.pop_back();
+        
+        // Check if model is loading
+        if (!model_loaded && (line.find("generate:") == 0)) {
+            in_generation = true;
+            model_loaded = true;
+            
+            // Clear loading dots and show completion
+            std::cout << "\r\033[K";  // Clear line
+            std::cout << "\033[1;32m✓ Model loaded, generation started\033[0m\n\n";
+            std::cout << "\033[1m[LIVE MODEL OUTPUT]\033[0m\n";
+            std::cout << std::string(66, '-') << "\n";
+            std::cout << "\033[36m";  // Cyan color
+            std::cout << std::flush;
+            
+            if (!logged_generation_start) {
+                Logger::log(Logger::INFO, config_.device_name, "[CPU EXEC] Model loaded, generation started");
+                logged_generation_start = true;
+            }
+        }
+        
+        // Show loading animation before generation starts
+        if (!model_loaded) {
+            if (++dot_count % 20 == 0) {  // Update every 20 lines
+                std::cout << "." << std::flush;
+            }
+        } else {
+            // Stream output during generation
+            if (in_generation) {
+                std::cout << line << "\n" << std::flush;
+            }
+        }
+        
+        // Check for end of generation
+        if (line.find("llama_perf_sampler") != std::string::npos) {
+            in_generation = false;
+        }
+        
+        // Store for return value processing
         all_lines.push_back(line);
     }
     pclose(pipe);
     
-    // Extract the generated text from between "generate:" and "llama_perf_sampler"
+    std::cout << "\033[0m";  // Reset color
+    std::cout << std::string(66, '-') << "\n";
+    
+    // Extract generated text for return value (backend processing only)
     std::vector<std::string> generated_output;
-    bool in_generation = false;
+    in_generation = false;
     
     for (const auto& line : all_lines) {
         if (line.find("generate:") == 0) {
             in_generation = true;
             continue;
         }
-        
         if (line.find("llama_perf_sampler") != std::string::npos) {
             in_generation = false;
             break;
         }
-        
         if (in_generation) {
-            // Skip metadata lines
             if (line.find("llama_perf") == 0) continue;
             if (line.find("sampler") == 0) continue;
             if (line.find("common_") == 0) continue;
@@ -957,23 +1073,19 @@ bool Orchestrator::execute_on_cpu(const std::string& prompt, float& latency, std
             if (line.find("llama_context") == 0) continue;
             if (line.find("llama_model_loader") == 0) continue;
             if (line.empty()) continue;
-            
             generated_output.push_back(line);
         }
     }
     
-    // Combine the generated output into a single text
+    // Build output_text for return value
     if (!generated_output.empty()) {
         output_text.clear();
         for (const auto& line : generated_output) {
             if (!output_text.empty()) output_text += "\n";
             output_text += line;
         }
-        
-        // Remove the leading prompt if it's at the start
         if (output_text.find(prompt) == 0) {
             output_text = output_text.substr(prompt.length());
-            // Trim leading whitespace
             size_t first = output_text.find_first_not_of(" \t\n\r");
             if (first != std::string::npos) {
                 output_text = output_text.substr(first);
