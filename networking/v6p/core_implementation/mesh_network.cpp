@@ -565,14 +565,16 @@ void BidListener::execute_cpu_prompt(const std::string& prompt) {
     Logger::log(Logger::INFO, config_.device_name, "[CPU EXEC] Starting CPU execution...");
     std::ostringstream cmd;
     // FIX: Using absolute path to prevent dynamic linking errors
+    // -n -1: unlimited tokens (generate until EOS)
+    // no -t flag: use all available threads
     cmd << "cd /data/local/tmp/cppllama-bundle/llama.cpp && "
         << "export LD_LIBRARY_PATH=/data/local/tmp/cppllama-bundle/llama.cpp/build/bin && "
         << "./build/bin/llama-cli -m models/llama-3.2-3b-instruct-q4_k_m.gguf "
-        << "-p \"" << prompt << "\" -no-cnv 2>&1";
+        << "-p \"" << prompt << "\" -n -1 -no-cnv 2>&1";
     
     FILE* pipe = popen(cmd.str().c_str(), "r");
     if (pipe) { 
-        char buffer[40960];
+        char buffer[4096];
         bool logged_generation = false;
         
         while (fgets(buffer, sizeof(buffer), pipe)) {
@@ -975,10 +977,12 @@ bool Orchestrator::execute_on_cpu(const std::string& prompt, float& latency, std
     std::cout << std::flush;
     
     std::ostringstream cmd;
+    // -n -1: unlimited tokens (generate until EOS)
+    // no -t flag: use all available threads
     cmd << "cd /data/local/tmp/cppllama-bundle/llama.cpp && "
         << "export LD_LIBRARY_PATH=/data/local/tmp/cppllama-bundle/llama.cpp/build/bin && "
         << "./build/bin/llama-cli -m models/llama-3.2-3b-instruct-q4_k_m.gguf "
-        << "-p \"" << prompt << "\" -n 128 -b 256 -t 2 -no-cnv 2>&1";
+        << "-p \"" << prompt << "\" -n -1 -no-cnv 2>&1";
     
     FILE* pipe = popen(cmd.str().c_str(), "r");
     if (!pipe) return false;
