@@ -572,7 +572,7 @@ void BidListener::execute_cpu_prompt(const std::string& prompt) {
     
     FILE* pipe = popen(cmd.str().c_str(), "r");
     if (pipe) { 
-        char buffer[256];
+        char buffer[40960];
         bool logged_generation = false;
         bool in_generation = false;
         
