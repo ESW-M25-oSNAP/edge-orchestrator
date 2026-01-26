@@ -568,7 +568,7 @@ void BidListener::execute_cpu_prompt(const std::string& prompt) {
     cmd << "cd /data/local/tmp/cppllama-bundle/llama.cpp && "
         << "export LD_LIBRARY_PATH=/data/local/tmp/cppllama-bundle/llama.cpp/build/bin && "
         << "./build/bin/llama-cli -m models/llama-3.2-3b-instruct-q4_k_m.gguf "
-        << "-p \"" << prompt << "\" -n 128 -b 256 -t 2 -no-cnv 2>&1";
+        << "-p \"" << prompt << "\" -no-cnv 2>&1";
     
     FILE* pipe = popen(cmd.str().c_str(), "r");
     if (pipe) { 

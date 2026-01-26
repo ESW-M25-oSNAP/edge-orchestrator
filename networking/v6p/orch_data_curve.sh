@@ -11,7 +11,7 @@ if [ $# -ge 2 ]; then
     shift
     NODE_INDICES=("$@")
 else
-    NODE_INDICES=(0 1 2)
+    NODE_INDICES=(0 1)
 fi
 
 echo "Using prompt file: ${PROMPT_FILE}"
@@ -72,10 +72,10 @@ for p_index in "${!PROMPTS[@]}"; do
     for node in "${NODE_INDICES[@]}"; do
         echo "Node ${node} -> '${prompt_text}'"
         ./build-tools/trigger_orchestrator "$node" "$prompt_text"
-        sleep 4
+        sleep 30
     done
 
-    sleep 4
+    sleep 30
 done
 
 echo "\nAll prompts triggered on all nodes."
