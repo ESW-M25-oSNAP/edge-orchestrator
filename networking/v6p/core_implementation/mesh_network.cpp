@@ -568,13 +568,12 @@ void BidListener::execute_cpu_prompt(const std::string& prompt) {
     cmd << "cd /data/local/tmp/cppllama-bundle/llama.cpp && "
         << "export LD_LIBRARY_PATH=/data/local/tmp/cppllama-bundle/llama.cpp/build/bin && "
         << "./build/bin/llama-cli -m models/llama-3.2-3b-instruct-q4_k_m.gguf "
-        << "-p \"" << prompt << " -no-cnv 2>&1";
+        << "-p \"" << prompt << "\" -n 128 -b 256 -t 2 -no-cnv 2>&1";
     
     FILE* pipe = popen(cmd.str().c_str(), "r");
     if (pipe) { 
         char buffer[40960];
         bool logged_generation = false;
-        bool in_generation = false;
         
         while (fgets(buffer, sizeof(buffer), pipe)) {
             std::string output_line = buffer;
@@ -582,20 +581,12 @@ void BidListener::execute_cpu_prompt(const std::string& prompt) {
                 output_line.pop_back();
             }
             
-            // Detect start of generation
+            // Log generation start milestone
             if (output_line.find("generate:") == 0) {
-                in_generation = true;
                 if (!logged_generation) {
                     Logger::log(Logger::INFO, config_.device_name, "[CPU EXEC] Model loaded, generation started");
                     logged_generation = true;
                 }
-                continue;
-            }
-            
-            // Stop logging when generation ends
-            if (output_line.find("llama_perf") != std::string::npos) {
-                in_generation = false;
-                break;
             }
         }
         pclose(pipe); 
