@@ -2,8 +2,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="${SCRIPT_DIR}"
-DEFAULT_PROMPT_FILE="${REPO_ROOT}/prompt_list.txt"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+DEFAULT_PROMPT_FILE="${REPO_ROOT}/tests/RQ1/prompt_list.txt"
 PROMPT_FILE="${1:-$DEFAULT_PROMPT_FILE}"
 
 # Default nodes
@@ -65,7 +65,7 @@ if [ ${#PROMPTS[@]} -eq 0 ]; then
 fi
 
 # Initialize CSV log (timestamp,prompt_number,winner_device,winner_latency_score,execution_time)
-LOG_FILE="${REPO_ROOT}/orch_results.csv"
+LOG_FILE="${REPO_ROOT}/tests/RQ1/latency.csv"
 if [ ! -f "$LOG_FILE" ]; then
     echo "timestamp,prompt_number,winner_device,winner_latency_score,execution_time,cpu_percent,ram_percent" > "$LOG_FILE"
 fi
@@ -73,7 +73,7 @@ fi
 echo "\n=== Triggering prompts on nodes (parallel) ==="
 
 # Create a run directory for outputs
-RUN_DIR="${REPO_ROOT}/orch_runs_$(date +%s)"
+RUN_DIR="${REPO_ROOT}/latency_$(date +%s)"
 mkdir -p "$RUN_DIR"
 
 # Simple CSV append helper using a directory lock to avoid races

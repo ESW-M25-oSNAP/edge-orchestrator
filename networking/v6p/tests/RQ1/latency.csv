@@ -1,0 +1,3 @@
+timestamp,prompt_number,winner_device,winner_latency_score,execution_time,cpu_percent,ram_percent
+"2026-02-01 17:35:22",1,"Device1",40.506756,153.652,10,10
+"2026-02-01 17:35:22",2,"Device1",41.476467,164.950,10,10

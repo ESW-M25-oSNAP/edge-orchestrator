@@ -1,4 +1,4 @@
-timestamp,prompt_number,winner_device,winner_latency_score,execution_time,cpu,ram
+timestamp,prompt_number,winner_device,winner_latency_score,execution_time,cpu_percent,ram_percent
 "2026-02-01 17:18:26",2,"Device1",42.069969,96.580,10,10
 "2026-02-01 17:18:26",1,"Device1",40.266232,109.856,10,10
 "2026-02-01 17:18:26",3,"Device1",40.784649,173.735,10,10
