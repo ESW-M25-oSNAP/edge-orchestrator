@@ -8,6 +8,7 @@
 #include <cstdio>     // For popen/pclose
 #include <thread>     // For std::thread
 #include <chrono>     // For timing
+#include <iomanip>     // For std::setprecision
 #include <signal.h>   // For kill signal
 
 // ANSI color codes
@@ -89,16 +90,17 @@ bool trigger_orchestration(const std::string& device_id, const std::string& prom
     // This ensures the adb shell process terminates cleanly even if remote process hangs
     // LLM execution can take 180+ seconds, so set timeout to 240 seconds
     std::string cmd = "adb -s " + device_id + 
-                     " shell 'cd /data/local/tmp/mesh_network && export LD_LIBRARY_PATH=/data/local/tmp:$LD_LIBRARY_PATH && timeout 240 ./orchestrator device_config.json \"" + 
-                     escaped_prompt + "\" 2>&1 || true; sleep 1; exit 0'";
+                     " shell 'cd /data/local/tmp/mesh_network && export LD_LIBRARY_PATH=/data/local/tmp:$LD_LIBRARY_PATH && ./orchestrator device_config.json \"" + 
+                     escaped_prompt + "\" 2>&1 || true'";
     
-    std::cout << BLUE << "Executing command (240s timeout)..." << RESET << std::endl;
+    std::cout << BLUE << "Executing command (no timeout; allowing model to complete)..." << RESET << std::endl;
     std::cout << "\n" << BOLD << CYAN << "╔════════════════════════════════════════════════════════════════╗" << RESET << std::endl;
     std::cout << BOLD << CYAN << "║                     LIVE ORCHESTRATION OUTPUT                   ║" << RESET << std::endl;
     std::cout << BOLD << CYAN << "╚════════════════════════════════════════════════════════════════╝" << RESET << std::endl;
     
     try {
         // Execute the command with real-time output streaming
+        auto start = std::chrono::steady_clock::now();
         FILE* pipe = popen(cmd.c_str(), "r");
         if (!pipe) {
             throw std::runtime_error("popen() failed!");
@@ -112,10 +114,15 @@ bool trigger_orchestration(const std::string& device_id, const std::string& prom
         }
         
         int exit_code = pclose(pipe);
-        
+        auto end = std::chrono::steady_clock::now();
+        double elapsed = std::chrono::duration<double>(end - start).count();
+
         std::cout << BOLD << CYAN << "\n╔════════════════════════════════════════════════════════════════╗" << RESET << std::endl;
         std::cout << BOLD << CYAN << "║                    ORCHESTRATION COMPLETE                       ║" << RESET << std::endl;
         std::cout << BOLD << CYAN << "╚════════════════════════════════════════════════════════════════╝" << RESET << std::endl;
+
+        // Print a standardized TIME marker that other tools can parse
+        std::cout << "[TIME] Execution Time: " << std::fixed << std::setprecision(3) << elapsed << "s\n\n";
         
         if (exit_code == 0) {
             std::cout << GREEN << "✓ Command executed successfully" << RESET << std::endl;
