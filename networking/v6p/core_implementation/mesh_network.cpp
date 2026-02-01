@@ -19,6 +19,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <csignal>
+#include <sys/wait.h>
 
 // JSON parsing helper
 namespace json {
@@ -563,37 +564,131 @@ void BidListener::execute_npu_prompt(const std::string& prompt) {
 
 void BidListener::execute_cpu_prompt(const std::string& prompt) {
     Logger::log(Logger::INFO, config_.device_name, "[CPU EXEC] Starting CPU execution...");
-    std::ostringstream cmd;
-    // FIX: Using absolute path to prevent dynamic linking errors
-    // -n -1: unlimited tokens (generate until EOS)
-    // no -t flag: use all available threads
-    cmd << "cd /data/local/tmp/cppllama-bundle/llama.cpp && "
-        << "export LD_LIBRARY_PATH=/data/local/tmp/cppllama-bundle/llama.cpp/build/bin && "
-        << "./build/bin/llama-cli -m models/llama-3.2-3b-instruct-q4_k_m.gguf "
-        << "-p \"" << prompt << "\" -n -1 -no-cnv 2>&1";
-    
-    FILE* pipe = popen(cmd.str().c_str(), "r");
-    if (pipe) { 
-        char buffer[4096];
-        bool logged_generation = false;
-        
-        while (fgets(buffer, sizeof(buffer), pipe)) {
-            std::string output_line = buffer;
-            if (!output_line.empty() && output_line.back() == '\n') {
-                output_line.pop_back();
-            }
-            
-            // Log generation start milestone
-            if (output_line.find("generate:") == 0) {
-                if (!logged_generation) {
+
+    // Run llama-cli directly (remove -no-cnv so we get better outputs).
+    // Because interactive mode is used we will watch stdout/stderr and send SIGINT
+    // after generation finishes (detected via inactivity after generation start).
+
+    int pipefd[2];
+    if (pipe(pipefd) != 0) {
+        Logger::log(Logger::ERROR, config_.device_name, "[CPU EXEC] Failed to create pipe");
+        return;
+    }
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        Logger::log(Logger::ERROR, config_.device_name, "[CPU EXEC] Failed to fork");
+        close(pipefd[0]); close(pipefd[1]);
+        return;
+    }
+
+    if (pid == 0) {
+        // Child: redirect stdout/stderr to pipe and exec the binary
+        dup2(pipefd[1], STDOUT_FILENO);
+        dup2(pipefd[1], STDERR_FILENO);
+        close(pipefd[0]);
+        close(pipefd[1]);
+
+        chdir("/data/local/tmp/cppllama-bundle/llama.cpp");
+        setenv("LD_LIBRARY_PATH", "/data/local/tmp/cppllama-bundle/llama.cpp/build/bin", 1);
+
+        // Build argv (pass prompt as a separate arg to avoid shell quoting issues)
+        char* argv[] = {
+            (char*)"./build/bin/llama-cli",
+            (char*)"-m",
+            (char*)"models/llama-3.2-3b-instruct-q4_k_m.gguf",
+            (char*)"-p",
+            const_cast<char*>(prompt.c_str()),
+            (char*)"-n",
+            (char*)"-1",
+            NULL
+        };
+
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+
+    // Parent: read from pipe and monitor for generation completion
+    close(pipefd[1]);
+    int flags = fcntl(pipefd[0], F_GETFL, 0);
+    fcntl(pipefd[0], F_SETFL, flags | O_NONBLOCK);
+
+    std::string rem;
+    char buf[4096];
+    bool logged_generation = false;
+    bool sent_sigint = false;
+    auto last_activity = std::chrono::steady_clock::now();
+    const auto inactivity_threshold = std::chrono::milliseconds(800);
+    const auto overall_timeout = std::chrono::seconds(300);
+    auto start_time = std::chrono::steady_clock::now();
+    int status = 0;
+
+    while (true) {
+        ssize_t n = read(pipefd[0], buf, sizeof(buf));
+        if (n > 0) {
+            last_activity = std::chrono::steady_clock::now();
+            rem.append(buf, buf + n);
+
+            size_t pos;
+            while ((pos = rem.find('\n')) != std::string::npos) {
+                std::string line = rem.substr(0, pos);
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+
+                // Log generation start milestone
+                if (!logged_generation && line.rfind("generate:", 0) == 0) {
                     Logger::log(Logger::INFO, config_.device_name, "[CPU EXEC] Model loaded, generation started");
                     logged_generation = true;
                 }
+
+                rem.erase(0, pos + 1);
             }
+            continue;
         }
-        pclose(pipe); 
-        Logger::log(Logger::INFO, config_.device_name, "[CPU EXEC] ✓ Execution completed"); 
+
+        // Check if child has exited
+        pid_t w = waitpid(pid, &status, WNOHANG);
+        if (w == pid) break;
+
+        auto now = std::chrono::steady_clock::now();
+
+        // If we have seen generation start and there has been inactivity, send SIGINT
+        if (logged_generation && !sent_sigint && (now - last_activity) > inactivity_threshold) {
+            Logger::log(Logger::INFO, config_.device_name, "[CPU EXEC] Inactivity detected, sending SIGINT to llama-cli to terminate interactive mode");
+            kill(pid, SIGINT);
+            sent_sigint = true;
+        }
+
+        // Safety: overall timeout
+        if ((now - start_time) > overall_timeout) {
+            Logger::log(Logger::ERROR, config_.device_name, "[CPU EXEC] timeout reached, killing process");
+            kill(pid, SIGKILL);
+            waitpid(pid, &status, 0);
+            break;
+        }
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
+
+    // Drain remaining output
+    while (true) {
+        ssize_t n = read(pipefd[0], buf, sizeof(buf));
+        if (n > 0) {
+            rem.append(buf, buf + n);
+            size_t pos;
+            while ((pos = rem.find('\n')) != std::string::npos) {
+                std::string line = rem.substr(0, pos);
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                rem.erase(0, pos + 1);
+            }
+        } else break;
+    }
+
+    close(pipefd[0]);
+
+    if (!logged_generation) {
+        Logger::log(Logger::WARNING, config_.device_name, "[CPU EXEC] No generation start marker seen");
+    }
+    Logger::log(Logger::INFO, config_.device_name, "[CPU EXEC] ✓ Execution completed");
 }
 
 // ============================================================================

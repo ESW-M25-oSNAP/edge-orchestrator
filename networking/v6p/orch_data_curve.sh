@@ -11,7 +11,7 @@ if [ $# -ge 2 ]; then
     shift
     NODE_INDICES=("$@")
 else
-    NODE_INDICES=(0 1)
+    NODE_INDICES=(0)
 fi
 
 echo "Using prompt file: ${PROMPT_FILE}"
@@ -64,6 +64,12 @@ if [ ${#PROMPTS[@]} -eq 0 ]; then
     exit 1
 fi
 
+# Initialize CSV log (timestamp,prompt_number,winner_device,winner_latency_score,execution_time)
+LOG_FILE="${REPO_ROOT}/orch_results.csv"
+if [ ! -f "$LOG_FILE" ]; then
+    echo "timestamp,prompt_number,winner_device,winner_latency_score,execution_time" > "$LOG_FILE"
+fi
+
 echo "\n=== Triggering prompts on nodes ==="
 for p_index in "${!PROMPTS[@]}"; do
     prompt_text="${PROMPTS[$p_index]}"
@@ -71,7 +77,49 @@ for p_index in "${!PROMPTS[@]}"; do
 
     for node in "${NODE_INDICES[@]}"; do
         echo "Node ${node} -> '${prompt_text}'"
-        ./build-tools/trigger_orchestrator "$node" "$prompt_text"
+
+        # Record start time and run the orchestrator trigger, capturing output
+        start_ts=$(date +%s.%N)
+        start_time_human=$(date '+%F %T')
+        output="$(./build-tools/trigger_orchestrator "$node" "$prompt_text" 2>&1 || true)"
+        echo "$output"
+        end_ts=$(date +%s.%N)
+
+        # Compute elapsed time (seconds)
+        elapsed=$(awk -v s="$start_ts" -v e="$end_ts" 'BEGIN{printf "%.3f", e - s}')
+
+        # Parse winner device (try multiple formats)
+        winner_device=$(echo "$output" | awk -F'✓ Winner: ' '/✓ Winner:/ { split($2,a," "); print a[1]; exit }')
+        if [ -z "$winner_device" ]; then
+            winner_device=$(echo "$output" | awk -F'\[WINNER\] ' '/\[WINNER\]/ { split($2,a," "); print a[1]; exit }')
+        fi
+        if [ -z "$winner_device" ]; then
+            winner_device=$(echo "$output" | awk -F'Winner was ' '/Winner was/ { split($2,a," "); print a[1]; exit }')
+        fi
+        if [ -z "$winner_device" ]; then
+            winner_device="N/A"
+        fi
+
+        # Parse winner latency/score if present
+        winner_score=$(echo "$output" | sed -n 's/.*(score: *\([0-9.]*\)).*/\1/p' | head -n1)
+        if [ -z "$winner_score" ]; then
+            winner_score=$(echo "$output" | sed -n 's/.*latency score: *\([0-9.]*\)s.*/\1/p' | head -n1)
+        fi
+        if [ -z "$winner_score" ]; then
+            winner_score="N/A"
+        fi
+
+        # Try extracting execution time from output; fallback to measured elapsed time
+        exec_time=$(echo "$output" | sed -n 's/.*Execution completed in *\([0-9.]*\)s.*/\1/p' | tail -n1)
+        if [ -z "$exec_time" ]; then
+            exec_time="$elapsed"
+        fi
+
+        # Append CSV line: timestamp,prompt_number,winner_device,winner_latency_score,execution_time
+        csv_line="\"$start_time_human\",$((p_index+1)),\"$winner_device\",$winner_score,$exec_time"
+        echo "$csv_line" >> "$LOG_FILE"
+        echo "Logged results to $LOG_FILE: $csv_line"
+
         sleep 30
     done
 
