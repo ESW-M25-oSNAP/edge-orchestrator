@@ -51,13 +51,24 @@ if [ ! -f "$PROMPT_FILE" ]; then
 fi
 
 PROMPTS=()
+current_prompt=""
 while IFS= read -r line || [ -n "$line" ]; do
-    prompt="$line"
-    if [[ -z "${prompt// }" ]] || [[ "$prompt" =~ ^# ]]; then
-        continue
+    if [[ "$line" == "ENDOFPROMPT" ]]; then
+        if [[ -n "${current_prompt// }" ]]; then
+            PROMPTS+=("$current_prompt")
+        fi
+        current_prompt=""
+    else
+        if [[ -n "$current_prompt" ]]; then
+            current_prompt="${current_prompt}"$'\n'"${line}"
+        else
+            current_prompt="$line"
+        fi
     fi
-    PROMPTS+=("$prompt")
 done < "$PROMPT_FILE"
+if [[ -n "${current_prompt// }" ]]; then
+    PROMPTS+=("$current_prompt")
+fi
 
 if [ ${#PROMPTS[@]} -eq 0 ]; then
     echo "No prompts found in '$PROMPT_FILE'"
