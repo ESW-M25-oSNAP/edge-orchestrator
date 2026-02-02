@@ -229,8 +229,8 @@ run_job() {
 
 
 # Iterate CPU/RAM sweep and run all prompts for each combination
-for cpu in $(seq 10 10 90); do
-    for ram in $(seq 10 10 90); do
+for cpu in $(seq 5 5 100); do
+    for ram in $(seq 5 5 100); do
         echo "\n=== CPU=${cpu}% RAM=${ram}% ==="
         for node in "${NODE_INDICES[@]}"; do
             echo "Preparing node ${node} for load (cpu=${cpu}, ram=${ram})"
