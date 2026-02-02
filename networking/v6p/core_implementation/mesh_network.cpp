@@ -599,8 +599,8 @@ void BidListener::execute_cpu_prompt(const std::string& prompt) {
             (char*)"models/llama-3.2-3b-instruct-q4_k_m.gguf",
             (char*)"-p",
             const_cast<char*>(prompt.c_str()),
-            (char*)"-n",
-            (char*)"-1",
+            (char*)"--temp",
+            (char*)"0",
             NULL
         };
 
@@ -1061,135 +1061,139 @@ bool Orchestrator::execute_on_npu_device(const BidResponse& winner, const std::s
     return false;
 }
 
-// RAW LIVE STREAMING - Show everything as it happens
 bool Orchestrator::execute_on_cpu(const std::string& prompt, float& latency, std::string& output_text) {
     auto start = std::chrono::steady_clock::now();
-    
     Logger::log(Logger::INFO, config_.device_name, "[CPU EXEC] Starting CPU execution...");
     
+    // Create a pipe for child output
+    int pipefd[2];
+    if (pipe(pipefd) != 0) return false;
+
+    pid_t pid = fork();
+    if (pid == 0) {
+        // Child Process: Redirect output to pipe
+        dup2(pipefd[1], STDOUT_FILENO);
+        dup2(pipefd[1], STDERR_FILENO);
+        close(pipefd[0]);
+        close(pipefd[1]);
+
+        chdir("/data/local/tmp/cppllama-bundle/llama.cpp");
+        setenv("LD_LIBRARY_PATH", "/data/local/tmp/cppllama-bundle/llama.cpp/build/bin", 1);
+
+        char* argv[] = {
+            (char*)"./build/bin/llama-cli",
+            (char*)"-m", (char*)"models/llama-3.2-3b-instruct-q4_k_m.gguf",
+            (char*)"-p", const_cast<char*>(prompt.c_str()),
+            (char*)"--temp", (char*)"0",
+            NULL
+        };
+        execvp(argv[0], argv);
+        _exit(1);
+    }
+
+    // Parent Process
+    close(pipefd[1]);
+    
+    // Set non-blocking read to allow periodic checks
+    int flags = fcntl(pipefd[0], F_GETFL, 0);
+    fcntl(pipefd[0], F_SETFL, flags | O_NONBLOCK);
+
     std::cout << "\n\033[1;36m⚙ Execution started\033[0m\n";
     std::cout << "\033[36mLoading model";
     std::cout << std::flush;
-    
-    std::ostringstream cmd;
-    // -n -1: unlimited tokens (generate until EOS)
-    // no -t flag: use all available threads
-    cmd << "cd /data/local/tmp/cppllama-bundle/llama.cpp && "
-        << "export LD_LIBRARY_PATH=/data/local/tmp/cppllama-bundle/llama.cpp/build/bin && "
-        << "./build/bin/llama-cli -m models/llama-3.2-3b-instruct-q4_k_m.gguf "
-        << "-p \"" << prompt << "\" -n -1 2>&1";
-    
-    FILE* pipe = popen(cmd.str().c_str(), "r");
-    if (!pipe) return false;
-    
-    // Track loading state
+
     std::vector<std::string> all_lines;
-    char buffer[512];
+    char buffer[1024];
     bool in_generation = false;
-    bool logged_generation_start = false;
     bool model_loaded = false;
+    bool should_stop = false;
     int dot_count = 0;
-    
-    while (fgets(buffer, sizeof(buffer), pipe)) {
-        std::string line(buffer);
-        if (!line.empty() && line.back() == '\n') line.pop_back();
+    std::string line_accumulator;
+
+    while (!should_stop) {
+        ssize_t bytes_read = read(pipefd[0], buffer, sizeof(buffer) - 1);
         
-        // Check if model is loading
-        if (!model_loaded && (line.find("generate:") == 0)) {
-            in_generation = true;
-            model_loaded = true;
-            
-            // Clear loading dots and show completion
-            std::cout << "\r\033[K";  // Clear line
-            std::cout << "\033[1;32m✓ Model loaded, generation started\033[0m\n\n";
-            std::cout << "\033[1m[LIVE MODEL OUTPUT]\033[0m\n";
-            std::cout << std::string(66, '-') << "\n";
-            std::cout << "\033[36m";  // Cyan color
-            std::cout << std::flush;
-            
-            if (!logged_generation_start) {
-                Logger::log(Logger::INFO, config_.device_name, "[CPU EXEC] Model loaded, generation started");
-                logged_generation_start = true;
+        if (bytes_read > 0) {
+            buffer[bytes_read] = '\0';
+            line_accumulator += buffer;
+
+            // Process full lines from the accumulator
+            size_t pos;
+            while ((pos = line_accumulator.find('\n')) != std::string::npos) {
+                std::string line = line_accumulator.substr(0, pos);
+                line_accumulator.erase(0, pos + 1);
+                
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+
+                // Model Loading Logic
+                if (!model_loaded && line.find("sampler params:") != std::string::npos) {
+                    model_loaded = true;
+                    in_generation = true;
+                    std::cout << "\r\033[K\033[1;32m✓ Model loaded, generation started\033[0m\n\n";
+                    std::cout << "\033[1m[LIVE MODEL OUTPUT]\033[0m\n" << std::string(66, '-') << "\n\033[36m";
+                    std::cout << std::flush;
+                }
+
+                if (!model_loaded) {
+                    if (++dot_count % 20 == 0) std::cout << "." << std::flush;
+                } else if (in_generation) {
+                    std::cout << line << "\n" << std::flush;
+                }
+                all_lines.push_back(line);
             }
-        }
-        
-        // Show loading animation before generation starts
-        if (!model_loaded) {
-            if (++dot_count % 20 == 0) {  // Update every 20 lines
-                std::cout << "." << std::flush;
+
+            // CHECK FOR INJECTION POINT: Interactive prompt ">"
+            std::string current_view = line_accumulator;
+            current_view.erase(current_view.find_last_not_of(" \t\r\n") + 1);
+            if (current_view == ">") {
+                should_stop = true;
             }
-        } else {
-            // Stream output during generation
-            if (in_generation) {
-                std::cout << line << "\n" << std::flush;
-            }
+        } else if (bytes_read == 0) {
+            break; // Pipe closed
         }
-        
-        // Check for end of generation
-        if (line.find("llama_perf_sampler") != std::string::npos) {
-            in_generation = false;
-        }
-        
-        // Store for return value processing
-        all_lines.push_back(line);
+
+        // Check if process exited unexpectedly
+        int status;
+        if (waitpid(pid, &status, WNOHANG) != 0) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    pclose(pipe);
+
+    // INJECT CTRL+C (SIGINT) to terminate the interactive session
+    Logger::log(Logger::INFO, config_.device_name, "[CPU EXEC] Prompt detected. Injecting SIGINT (Ctrl+C)...");
+    kill(pid, SIGINT);
     
-    std::cout << "\033[0m";  // Reset color
-    std::cout << std::string(66, '-') << "\n";
+    // Cleanup
+    waitpid(pid, NULL, 0);
+    close(pipefd[0]);
     
-    // Extract generated text for return value (backend processing only)
+    std::cout << "\033[0m" << std::string(66, '-') << "\n";
+    
+    // --- Existing logic for building output_text follows ---
     std::vector<std::string> generated_output;
     in_generation = false;
-    
     for (const auto& line : all_lines) {
-        if (line.find("generate:") == 0) {
-            in_generation = true;
-            continue;
-        }
-        if (line.find("llama_perf_sampler") != std::string::npos) {
-            in_generation = false;
-            break;
-        }
+        if (line.find("generate:") == 0) { in_generation = true; continue; }
+        if (line.find("llama_perf_sampler") != std::string::npos) { in_generation = false; break; }
         if (in_generation) {
-            if (line.find("llama_perf") == 0) continue;
-            if (line.find("sampler") == 0) continue;
-            if (line.find("common_") == 0) continue;
-            if (line.find("load:") == 0) continue;
-            if (line.find("init:") == 0) continue;
-            if (line.find("WARNING") != std::string::npos) continue;
-            if (line.find("print_info") == 0) continue;
-            if (line.find("create_tensor") == 0) continue;
-            if (line.find("llama_context") == 0) continue;
-            if (line.find("llama_model_loader") == 0) continue;
-            if (line.empty()) continue;
+            if (line.find("llama_perf") == 0 || line.find("sampler") == 0 || line.find("common_") == 0 ||
+                line.find("load:") == 0 || line.find("init:") == 0 || line.find("print_info") == 0 ||
+                line.find("llama_context") == 0 || line.find("llama_model_loader") == 0) continue;
             generated_output.push_back(line);
         }
     }
-    
-    // Build output_text for return value
+
     if (!generated_output.empty()) {
         output_text.clear();
-        for (const auto& line : generated_output) {
+        for (const auto& l : generated_output) {
             if (!output_text.empty()) output_text += "\n";
-            output_text += line;
-        }
-        if (output_text.find(prompt) == 0) {
-            output_text = output_text.substr(prompt.length());
-            size_t first = output_text.find_first_not_of(" \t\n\r");
-            if (first != std::string::npos) {
-                output_text = output_text.substr(first);
-            }
+            output_text += l;
         }
     } else {
         output_text = "[No response generated]";
     }
-    
-    auto end = std::chrono::steady_clock::now();
-    latency = std::chrono::duration<float>(end - start).count();
-    
-    Logger::log(Logger::INFO, config_.device_name,
-               "✓ Execution completed in " + std::to_string(latency) + "s");
+
+    latency = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
+    Logger::log(Logger::INFO, config_.device_name, "✓ Execution completed in " + std::to_string(latency) + "s");
     
     return true;
 }

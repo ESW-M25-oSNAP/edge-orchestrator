@@ -1,23 +1,14 @@
-Fix this python script. Output only the generated Python script, and nothing more. Issue: The program crashes immediately with a syntax error instead of printing the sum. The Python script is given below:
+Act as a Senior HR Data Analyst and Talent Development Specialist.
+Locally analyze the following 3 anonymized employee performance review summaries. Your goal is to identify high-level departmental trends to inform our Q3 training budget.
 
-x = 5
-y = 10
-print x + y
-
-ENDOFPROMPT
-Fix this python script. Output only the generated Python script, and nothing more. Issue: The program runs, but the printed total is smaller than expected. The Python script is given below:
-numbers = [1, 2, 3, 4]
-
-total = 0
-for i in range(len(numbers) - 1):
-    total += numbers[i]
-
-print(total)
+Employee A: Strong technical execution and Python proficiency. Struggles with proactive communication and often misses internal documentation deadlines.
+Employee B: Exceptional leadership during the 'Project Phoenix' launch. High emotional intelligence. Needs to improve advanced data visualization skills in Tableau.
+Employee C: Reliable team player with high output. Technical accuracy is perfect. Needs to work on public speaking and presenting findings to stakeholders.
 
 ENDOFPROMPT
-Fix this python script. Output only the generated Python script, and nothing more. Issue: The program fails to run and shows a syntax error near the if statement. The Python script is given below:
-a = 3
+What is 2+2?
 
-if a = 3:
-    print("a is three")
+ENDOFPROMPT
+What is 1+1?
+
 ENDOFPROMPT
