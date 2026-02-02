@@ -1077,7 +1077,7 @@ bool Orchestrator::execute_on_cpu(const std::string& prompt, float& latency, std
     cmd << "cd /data/local/tmp/cppllama-bundle/llama.cpp && "
         << "export LD_LIBRARY_PATH=/data/local/tmp/cppllama-bundle/llama.cpp/build/bin && "
         << "./build/bin/llama-cli -m models/llama-3.2-3b-instruct-q4_k_m.gguf "
-        << "-p \"" << prompt << "\" -n -1 -no-cnv 2>&1";
+        << "-p \"" << prompt << "\" -n -1 2>&1";
     
     FILE* pipe = popen(cmd.str().c_str(), "r");
     if (!pipe) return false;
