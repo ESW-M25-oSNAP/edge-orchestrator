@@ -1,3 +1,2 @@
 I need some help solving this equation. Solve the equation, and output only the answer, followed by the end of token. EQUATION: 2+2=?
-I need some help solving this equation. Solve the equation, and output only the answer, followed by the end of token. EQUATION: 3*(3/3)=?
-I need some help solving this equation. Solve the equation, and output only the answer, followed by the end of token. EQUATION: 1+(6/8)=?
+I need some help solving this equation. Solve the equation, and output only the answer, followed by the end of token. EQUATION: 1+2=?

@@ -243,7 +243,7 @@ for cpu in $(seq 10 10 90); do
                 echo "Node ${node} -> '${prompt_text}' (starting under load)"
                 run_job "$p_index" "$node" "$prompt_text" "$cpu" "$ram" &
                 pids+=("$!")
-                sleep 0.05
+                sleep 1.1
             done
 
             # Wait for all prompts on this node to finish

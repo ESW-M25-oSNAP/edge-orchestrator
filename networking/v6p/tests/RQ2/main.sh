@@ -271,7 +271,7 @@ for cpu in $(seq 10 10 90); do
                     # Pass the csv_suffix to run_job
                     run_job "$p_index" "$node" "$prompt_text" "$t_case" "$csv_suffix" &
                     pids+=("$!")
-                    sleep 0.1
+                    sleep 1.1
                 done
 
                 # Wait for completion
