@@ -11,7 +11,7 @@ if [ $# -ge 2 ]; then
     shift
     NODE_INDICES=("$@")
 else
-    NODE_INDICES=(0)
+    NODE_INDICES=(1)
 fi
 
 echo "Using prompt file: ${PROMPT_FILE}"
@@ -240,8 +240,8 @@ run_job() {
 
 
 # Iterate CPU/RAM sweep and run all prompts for each combination
-for cpu in $(seq 5 5 100); do
-    for ram in $(seq 5 5 100); do
+for cpu in $(seq 10 10 95); do
+    for ram in $(seq 5 10 95); do
         echo "\n=== CPU=${cpu}% RAM=${ram}% ==="
         for node in "${NODE_INDICES[@]}"; do
             echo "Preparing node ${node} for load (cpu=${cpu}, ram=${ram})"
@@ -265,7 +265,7 @@ for cpu in $(seq 5 5 100); do
             # Stop loads and allow cooldown
             stop_device_loads "$node" || true
             echo "Completed CPU=${cpu}% RAM=${ram}% for node ${node}. Cooling down..."
-            sleep 2
+            sleep 100
         done
     done
 done

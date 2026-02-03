@@ -192,8 +192,8 @@ run_job() {
 TEST_CASES=("hh" "hl" "he" "lh" "ll" "le" "ee")
 
 # Iterate CPU/RAM sweep for the Trigger Device (A)
-for cpu in $(seq 5 5 100); do
-    for ram in $(seq 5 5 100); do
+for cpu in $(seq 5 10 95); do
+    for ram in $(seq 5 10 95); do
         echo "\n=== SWEEP: Trigger Device CPU=${cpu}% RAM=${ram}% ==="
         
         for node in "${NODE_INDICES[@]}"; do
