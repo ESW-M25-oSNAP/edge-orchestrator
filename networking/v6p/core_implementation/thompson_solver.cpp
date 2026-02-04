@@ -29,9 +29,10 @@ struct ThompsonSampler {
 };
 
 // --- WARM START from Ridge Regression ---
-// Initialized as Identity + accumulated data
-double A_ttft_init[DIM][DIM] = {
-    {2913.000000, 1424.420000, 1426.100000, 553.260000},
+// Initialized from jan2026 dataset (2804 observations)
+// Generated: February 4, 2026
+double A_ttft_init[DIM][DIM] = 
+    {{2913.000000, 1424.420000, 1426.100000, 553.260000},
     {1424.420000, 948.489600, 696.370400, 273.258900},
     {1426.100000, 696.370400, 952.864800, 270.945720},
     {553.260000, 273.258900, 270.945720, 141.763110}
@@ -46,7 +47,6 @@ double A_ss_init[DIM][DIM] = {
 
 double b_ttft_init[DIM] = {50352.775448, 29158.869048, 24677.918716, 11773.252430};
 double b_ss_init[DIM] = {18712.935297, 7022.409791, 9165.157313, 3868.617305};
-
 void init_defaults(ThompsonSampler* sampler) {
     sampler->variance_scale = VARIANCE_SCALE;
     std::memcpy(sampler->A_ttft, A_ttft_init, sizeof(A_ttft_init));

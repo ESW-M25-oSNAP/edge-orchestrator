@@ -12,7 +12,7 @@ import time
 import random
 
 # Constants
-DEVICE_ID = "9688d142"
+DEVICE_ID = "RZCT90P1WAK"
 OUTPUT_FILE = "dataset-8.csv"
 
 def parse_llama_perf_from_file(device: str,

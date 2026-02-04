@@ -19,13 +19,14 @@ import csv
 import sys
 import time
 import argparse
+import random
 from pathlib import Path
 
 # Default Constants
-DEFAULT_DEVICE_ID = "RZCT90P1WAK"
+DEFAULT_DEVICE_ID = "9688d142"
 DEFAULT_OUTPUT_FILE = "thompson_training_data.csv"
 DEFAULT_PROMPT_FILE = "tests/RQ2/prompt_list.txt"
-THOMPSON_BIN = "/data/local/tmp/thompson"
+THOMPSON_BIN = "/data/local/tmp/cppllama-bundle/llama.cpp/thompson"
 LLAMA_DIR = "/data/local/tmp/cppllama-bundle/llama.cpp"
 LOAD_STABILIZATION_TIME = 3  # seconds
 
@@ -237,7 +238,8 @@ def thompson_feedback(device, cpu_norm, ram_norm, prompt_norm, actual_ttft, actu
     
     cmd = (
         f'adb -s {device} shell "'
-        f'export LD_LIBRARY_PATH=/data/local/tmp:$LD_LIBRARY_PATH && '
+        f'cd {LLAMA_DIR} && '
+        f'export LD_LIBRARY_PATH=./build/bin:$LD_LIBRARY_PATH && '
         f'{THOMPSON_BIN} train {cpu_norm} {ram_norm} {prompt_norm} {actual_ttft} {actual_speed}"'
     )
     
@@ -254,6 +256,40 @@ def thompson_feedback(device, cpu_norm, ram_norm, prompt_norm, actual_ttft, actu
     except Exception as e:
         log_error(f"Exception during Thompson feedback: {e}")
         return False
+
+
+def thompson_predict(device, cpu_norm, ram_norm, prompt_norm):
+    """Get Thompson Sampler prediction BEFORE running inference."""
+    
+    cmd = (
+        f'adb -s {device} shell "'
+        f'cd {LLAMA_DIR} && '
+        f'export LD_LIBRARY_PATH=./build/bin:$LD_LIBRARY_PATH && '
+        f'{THOMPSON_BIN} score {cpu_norm} {ram_norm} {prompt_norm}"'
+    )
+    
+    try:
+        result = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=30)
+        
+        if result.returncode == 0:
+            # Parse output: "predicted_ttft predicted_tps"
+            output = result.stdout.strip()
+            parts = output.split()
+            if len(parts) >= 2:
+                predicted_ttft = float(parts[0])
+                predicted_tps = float(parts[1])
+                log_info(f"Thompson prediction: TTFT={predicted_ttft:.3f}s, TPS={predicted_tps:.2f}")
+                return predicted_ttft, predicted_tps
+            else:
+                log_error(f"Unexpected Thompson output format: {output}")
+                return None, None
+        else:
+            log_error(f"Thompson prediction failed: {result.stderr[:200]}")
+            return None, None
+            
+    except Exception as e:
+        log_error(f"Exception during Thompson prediction: {e}")
+        return None, None
 
 
 def start_load(device, cpu_pct, ram_pct):
@@ -393,7 +429,10 @@ def main():
                 'iteration', 'cpu_load_target', 'ram_load_target',
                 'cpu_load_actual', 'ram_load_actual',
                 'prompt_number', 'max_tokens', 'prompt_length', 'prompt_preview',
-                'tokens', 'ttft_sec', 'stream_speed_tps',
+                'predicted_ttft', 'predicted_tps',
+                'actual_ttft', 'actual_tps', 'tokens',
+                'ttft_error', 'tps_error',
+                'ttft_abs_error', 'tps_abs_error',
                 'cpu_norm', 'ram_norm', 'prompt_norm',
                 'feedback_success'
             ])
@@ -404,7 +443,7 @@ def main():
     
     # Banner
     print(f"\n{Colors.BOLD}{'='*80}{Colors.ENDC}")
-    print(f"{Colors.BOLD}Thompson Sampler Training Script{Colors.ENDC}")
+    print(f"{Colors.BOLD}Thompson Sampler Training Script (with Prediction Validation){Colors.ENDC}")
     print(f"{Colors.BOLD}{'='*80}{Colors.ENDC}")
     print(f"Device: {args.device}")
     print(f"Prompts: {len(prompts)} from {args.prompts}")
@@ -414,114 +453,152 @@ def main():
     print(f"{Colors.BOLD}{'='*80}{Colors.ENDC}\n")
     
     iteration = 0
-    total_load_points = len(range(args.cpu_start, args.cpu_end + 1, args.cpu_step)) * \
-                        len(range(args.ram_start, args.ram_end + 1, args.ram_step))
-    total_iterations = total_load_points * len(prompts)
     
-    # Main training loop: iterate over CPU and RAM load points (OUTER LOOP)
+    # Generate all load point combinations
+    load_points = []
     for cpu_target in range(args.cpu_start, args.cpu_end + 1, args.cpu_step):
         for ram_target in range(args.ram_start, args.ram_end + 1, args.ram_step):
+            load_points.append((cpu_target, ram_target))
+    
+    # Randomize load points (like original host_harness)
+    random.shuffle(load_points)
+    
+    total_load_points = len(load_points)
+    total_iterations = total_load_points * len(prompts)
+    
+    log_info(f"Randomized {total_load_points} load points for training")
+    
+    # Main training loop: iterate over RANDOMIZED load points (OUTER LOOP)
+    for load_idx, (cpu_target, ram_target) in enumerate(load_points, 1):
             
-            print(f"\n{Colors.HEADER}{'='*80}{Colors.ENDC}")
-            print(f"{Colors.HEADER}Load Point: CPU={cpu_target}%, RAM={ram_target}%{Colors.ENDC}")
-            print(f"{Colors.HEADER}{'='*80}{Colors.ENDC}")
-            
-            # Start load generators
-            loadgen_proc, ramload_proc = start_load(args.device, cpu_target, ram_target)
-            
-            try:
-                # Process each prompt at this load point (INNER LOOP)
-                for prompt_idx, prompt in enumerate(prompts, 1):
-                    iteration += 1
+        print(f"\n{Colors.HEADER}{'='*80}{Colors.ENDC}")
+        print(f"{Colors.HEADER}Load Point {load_idx}/{total_load_points}: CPU={cpu_target}%, RAM={ram_target}%{Colors.ENDC}")
+        print(f"{Colors.HEADER}{'='*80}{Colors.ENDC}")
+        
+        # Start load generators
+        loadgen_proc, ramload_proc = start_load(args.device, cpu_target, ram_target)
+        
+        try:
+            # Process each prompt at this load point (INNER LOOP)
+            for prompt_idx, prompt in enumerate(prompts, 1):
+                iteration += 1
+                
+                # Calculate max_tokens: 100 for first prompt, increment by 50 for each subsequent prompt
+                # This matches the original testing pattern: 100, 150, 200, ...
+                max_tokens = 100 + (prompt_idx - 1) * 50
+                
+                print(f"\n{Colors.OKCYAN}--- Iteration {iteration}/{total_iterations} ---{Colors.ENDC}")
+                print(f"{Colors.OKCYAN}Prompt {prompt_idx}/{len(prompts)}: {prompt[:60]}... (max_tokens={max_tokens}){Colors.ENDC}")
+                
+                # Measure actual CPU/RAM load
+                cpu_actual = get_cpu_load(args.device)
+                ram_actual = get_ram_percent(args.device)
+                
+                log_info(f"Actual load: CPU={cpu_actual:.1f}%, RAM={ram_actual:.1f}%")
+                
+                # Normalize features for Thompson Sampler
+                cpu_norm = cpu_actual / 100.0 if cpu_actual > 0 else cpu_target / 100.0
+                ram_norm = ram_actual / 100.0 if ram_actual > 0 else ram_target / 100.0
+                prompt_length = len(prompt)
+                prompt_norm = min(prompt_length / 500.0, 1.0)  # Normalize to ~500 chars
+                
+                # STEP 1: Get Thompson prediction BEFORE running inference
+                predicted_ttft, predicted_tps = thompson_predict(args.device, cpu_norm, ram_norm, prompt_norm)
+                
+                # STEP 2: Run SLM with appropriate max_tokens
+                perf = run_slm_and_time(args.device, prompt, max_tokens)
+                
+                if perf:
+                    # Calculate prediction errors
+                    actual_ttft = perf['ttft_final']
+                    actual_tps = perf['stream_speed']
+                    ttft_error = (predicted_ttft - actual_ttft) if predicted_ttft is not None else None
+                    tps_error = (predicted_tps - actual_tps) if predicted_tps is not None else None
+                    ttft_abs_error = abs(ttft_error) if ttft_error is not None else None
+                    tps_abs_error = abs(tps_error) if tps_error is not None else None
                     
-                    # Calculate max_tokens: 100 for first prompt, increment by 50 for each subsequent prompt
-                    # This matches the original testing pattern: 100, 150, 200, ...
-                    max_tokens = 100 + (prompt_idx - 1) * 50
+                    # Display comparison
+                    if predicted_ttft is not None:
+                        log_info(f"TTFT: Predicted={predicted_ttft:.3f}s, Actual={actual_ttft:.3f}s, Error={ttft_error:.3f}s, Abs Error={ttft_abs_error:.3f}s")
+                        log_info(f"TPS:  Predicted={predicted_tps:.2f}, Actual={actual_tps:.2f}, Error={tps_error:.2f}, Abs Error={tps_abs_error:.2f}")
                     
-                    print(f"\n{Colors.OKCYAN}--- Iteration {iteration}/{total_iterations} ---{Colors.ENDC}")
-                    print(f"{Colors.OKCYAN}Prompt {prompt_idx}/{len(prompts)}: {prompt[:60]}... (max_tokens={max_tokens}){Colors.ENDC}")
+                    # STEP 3: Perform Thompson Sampler feedback
+                    feedback_success = thompson_feedback(
+                        args.device,
+                        cpu_norm,
+                        ram_norm,
+                        prompt_norm,
+                        actual_ttft,
+                        actual_tps
+                    )
                     
-                    # Measure actual CPU/RAM load
-                    cpu_actual = get_cpu_load(args.device)
-                    ram_actual = get_ram_percent(args.device)
+                    # Log to CSV with predictions
+                    with open(args.output, 'a', newline='', encoding='utf-8') as f:
+                        writer = csv.writer(f)
+                        writer.writerow([
+                            iteration,
+                            cpu_target,
+                            ram_target,
+                            f"{cpu_actual:.2f}" if cpu_actual > 0 else "N/A",
+                            f"{ram_actual:.2f}" if ram_actual > 0 else "N/A",
+                            prompt_idx,
+                            max_tokens,
+                            prompt_length,
+                            prompt[:50],
+                            f"{predicted_ttft:.3f}" if predicted_ttft is not None else "N/A",
+                            f"{predicted_tps:.2f}" if predicted_tps is not None else "N/A",
+                            f"{actual_ttft:.3f}",
+                            f"{actual_tps:.2f}",
+                            perf['tokens'],
+                            f"{ttft_error:.3f}" if ttft_error is not None else "N/A",
+                            f"{tps_error:.2f}" if tps_error is not None else "N/A",
+                            f"{ttft_abs_error:.3f}" if ttft_abs_error is not None else "N/A",
+                            f"{tps_abs_error:.2f}" if tps_abs_error is not None else "N/A",
+                            f"{cpu_norm:.4f}",
+                            f"{ram_norm:.4f}",
+                            f"{prompt_norm:.4f}",
+                            "Yes" if feedback_success else "No"
+                        ])
                     
-                    log_info(f"Actual load: CPU={cpu_actual:.1f}%, RAM={ram_actual:.1f}%")
+                    log_success(f"✓ Logged iteration {iteration}")
+                else:
+                    log_warning(f"✗ Failed to collect metrics for iteration {iteration}")
                     
-                    # Normalize features for Thompson Sampler
-                    cpu_norm = cpu_actual / 100.0 if cpu_actual > 0 else cpu_target / 100.0
-                    ram_norm = ram_actual / 100.0 if ram_actual > 0 else ram_target / 100.0
-                    prompt_length = len(prompt)
-                    prompt_norm = min(prompt_length / 500.0, 1.0)  # Normalize to ~500 chars
-                    
-                    # Run SLM with appropriate max_tokens
-                    perf = run_slm_and_time(args.device, prompt, max_tokens)
-                    
-                    if perf:
-                        # Perform Thompson Sampler feedback
-                        feedback_success = thompson_feedback(
-                            args.device,
-                            cpu_norm,
-                            ram_norm,
-                            prompt_norm,
-                            perf['ttft_final'],
-                            perf['stream_speed']
-                        )
-                        
-                        # Log to CSV
-                        with open(args.output, 'a', newline='', encoding='utf-8') as f:
-                            writer = csv.writer(f)
-                            writer.writerow([
-                                iteration,
-                                cpu_target,
-                                ram_target,
-                                f"{cpu_actual:.2f}" if cpu_actual > 0 else "N/A",
-                                f"{ram_actual:.2f}" if ram_actual > 0 else "N/A",
-                                prompt_idx,
-                                max_tokens,
-                                prompt_length,
-                                prompt[:50],
-                                perf['tokens'],
-                                f"{perf['ttft_final']:.3f}",
-                                f"{perf['stream_speed']:.2f}",
-                                f"{cpu_norm:.4f}",
-                                f"{ram_norm:.4f}",
-                                f"{prompt_norm:.4f}",
-                                "Yes" if feedback_success else "No"
-                            ])
-                        
-                        log_success(f"✓ Logged iteration {iteration}")
-                    else:
-                        log_warning(f"✗ Failed to collect metrics for iteration {iteration}")
-                        
-                        # Log failure
-                        with open(args.output, 'a', newline='', encoding='utf-8') as f:
-                            writer = csv.writer(f)
-                            writer.writerow([
-                                iteration,
-                                cpu_target,
-                                ram_target,
-                                f"{cpu_actual:.2f}" if cpu_actual > 0 else "N/A",
-                                f"{ram_actual:.2f}" if ram_actual > 0 else "N/A",
-                                prompt_idx,
-                                max_tokens,
-                                prompt_length,
-                                prompt[:50],
-                                "FAILED",
-                                "FAILED",
-                                "FAILED",
-                                f"{cpu_norm:.4f}",
-                                f"{ram_norm:.4f}",
-                                f"{prompt_norm:.4f}",
-                                "No"
-                            ])
-                    
-                    # Brief pause between prompts
-                    time.sleep(2)
-                    
-            finally:
-                # Stop load generators after processing all prompts at this load point
-                stop_load(args.device, loadgen_proc, ramload_proc)
-                time.sleep(2)  # Brief pause before next load point
+                    # Log failure
+                    with open(args.output, 'a', newline='', encoding='utf-8') as f:
+                        writer = csv.writer(f)
+                        writer.writerow([
+                            iteration,
+                            cpu_target,
+                            ram_target,
+                            f"{cpu_actual:.2f}" if cpu_actual > 0 else "N/A",
+                            f"{ram_actual:.2f}" if ram_actual > 0 else "N/A",
+                            prompt_idx,
+                            max_tokens,
+                            prompt_length,
+                            prompt[:50],
+                            f"{predicted_ttft:.3f}" if predicted_ttft is not None else "N/A",
+                            f"{predicted_tps:.2f}" if predicted_tps is not None else "N/A",
+                            "FAILED",
+                            "FAILED",
+                            "FAILED",
+                            "N/A",
+                            "N/A",
+                            "N/A",  # ttft_abs_error
+                            "N/A",  # tps_abs_error
+                            f"{cpu_norm:.4f}",
+                            f"{ram_norm:.4f}",
+                            f"{prompt_norm:.4f}",
+                            "No"
+                        ])
+                
+                # Brief pause between prompts
+                time.sleep(2)
+                
+        finally:
+            # Stop load generators after processing all prompts at this load point
+            stop_load(args.device, loadgen_proc, ramload_proc)
+            time.sleep(2)  # Brief pause before next load point
     
     # Final summary
     print(f"\n{Colors.BOLD}{Colors.OKGREEN}{'='*80}{Colors.ENDC}")
