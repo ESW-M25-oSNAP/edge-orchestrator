@@ -392,6 +392,29 @@ def wait_for_load_stabilization(device, target_cpu, target_ram, tolerance_pct=15
     log_warning(f"⚠ Load did not stabilize within {max_attempts} attempts. Using last values: CPU={cpu_actual:.1f}%, RAM={ram_actual:.1f}%")
     return cpu_actual, ram_actual
 
+def get_completed_iterations(output_file):
+    """
+    Reads the existing output CSV and returns a set of completed 
+    (cpu_target, ram_target, prompt_idx) tuples.
+    """
+    completed = set()
+    if not os.path.exists(output_file):
+        return completed
+
+    try:
+        with open(output_file, 'r', encoding='utf-8') as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                # We identify a unique "task" by the target loads and the specific prompt index
+                cpu = int(row['cpu_load_target'])
+                ram = int(row['ram_load_target'])
+                p_idx = int(row['prompt_number'])
+                completed.add((cpu, ram, p_idx))
+    except Exception as e:
+        log_warning(f"Could not parse existing output file for resume: {e}")
+    
+    return completed
+
 
 def main():
     parser = argparse.ArgumentParser(
@@ -477,29 +500,6 @@ def main():
     
     log_info(f"Loaded {len(prompts)} prompts")
     
-    # Initialize CSV output
-    try:
-        with open(args.output, 'w', newline='', encoding='utf-8') as f:
-            writer = csv.writer(f)
-            writer.writerow([
-                'iteration', 'cpu_load_target', 'ram_load_target',
-                'cpu_load_actual', 'ram_load_actual',
-                'prompt_number', 'max_tokens', 'prompt_length', 'prompt_preview',
-                'predicted_score',
-                'actual_ttft', 'actual_tps', 'tokens',
-                'calculated_latency',
-                'actual_latency',
-                'calc_minus_pred',
-                'actual_minus_calc',
-                'actual_minus_pred',
-                'cpu_norm', 'ram_norm', 'prompt_norm',
-                'feedback_success'
-            ])
-        log_success(f"Initialized output file: {args.output}")
-    except Exception as e:
-        log_error(f"Failed to create output file: {e}")
-        sys.exit(1)
-    
     # Banner
     print(f"\n{Colors.BOLD}{'='*80}{Colors.ENDC}")
     print(f"{Colors.BOLD}Thompson Sampler Training Script (with Score Validation){Colors.ENDC}")
@@ -511,7 +511,34 @@ def main():
     print(f"Output: {args.output}")
     print(f"{Colors.BOLD}{'='*80}{Colors.ENDC}\n")
     
-    iteration = 0
+    completed_tasks = get_completed_iterations(args.output)
+    if completed_tasks:
+        log_info(f"Resuming training. Found {len(completed_tasks)} iterations already completed.")
+
+    # 4. Initialize CSV output (Write header only if file is new)
+    file_exists = os.path.exists(args.output)
+    try:
+        if not file_exists:
+            with open(args.output, 'w', newline='', encoding='utf-8') as f:
+                writer = csv.writer(f)
+                writer.writerow([
+                    'iteration', 'cpu_load_target', 'ram_load_target',
+                    'cpu_load_actual', 'ram_load_actual',
+                    'prompt_number', 'max_tokens', 'prompt_length', 'prompt_preview',
+                    'predicted_score', 'actual_ttft', 'actual_tps', 'tokens',
+                    'calculated_latency', 'actual_latency', 'calc_minus_pred',
+                    'actual_minus_calc', 'actual_minus_pred', 'cpu_norm', 
+                    'ram_norm', 'prompt_norm', 'feedback_success'
+                ])
+            log_success(f"Initialized new output file: {args.output}")
+    except Exception as e:
+        log_error(f"Failed to create/access output file: {e}")
+        sys.exit(1)
+    
+    # Banner
+    print(f"\n{Colors.BOLD}{'='*80}{Colors.ENDC}")
+    print(f"{Colors.BOLD}Thompson Sampler Training Script (with Resume Support){Colors.ENDC}")
+    print(f"{Colors.BOLD}{'='*80}{Colors.ENDC}")
     
     # Generate all load point combinations
     load_points = []
@@ -519,16 +546,25 @@ def main():
         for ram_target in range(args.ram_start, args.ram_end + 1, args.ram_step):
             load_points.append((cpu_target, ram_target))
     
-    # Randomize load points (like original host_harness)
+    # Keep randomization consistent with original methodology
+    random.seed(42) # Optional: seed for reproducible shuffle if desired
     random.shuffle(load_points)
     
     total_load_points = len(load_points)
+    iteration = 0
     total_iterations = total_load_points * len(prompts)
-    
-    log_info(f"Randomized {total_load_points} load points for training")
     
     # Main training loop: iterate over RANDOMIZED load points (OUTER LOOP)
     for load_idx, (cpu_target, ram_target) in enumerate(load_points, 1):
+
+        all_prompts_at_load_done = all(
+            (cpu_target, ram_target, p_idx) in completed_tasks 
+            for p_idx in range(1, len(prompts) + 1)
+        )
+        
+        if all_prompts_at_load_done:
+            iteration += len(prompts)
+            continue
             
         print(f"\n{Colors.HEADER}{'='*80}{Colors.ENDC}")
         print(f"{Colors.HEADER}Load Point {load_idx}/{total_load_points}: CPU={cpu_target}%, RAM={ram_target}%{Colors.ENDC}")
