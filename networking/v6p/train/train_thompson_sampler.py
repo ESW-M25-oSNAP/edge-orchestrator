@@ -29,9 +29,9 @@ import random
 from pathlib import Path
 
 # Default Constants
-DEFAULT_DEVICE_ID = "9688d142"
+DEFAULT_DEVICE_ID = "RZCT90P1WAK"
 DEFAULT_OUTPUT_FILE = "thompson_training_data.csv"
-DEFAULT_PROMPT_FILE = "tests/RQ2/prompt_list.txt"
+DEFAULT_PROMPT_FILE = "../tests/RQ1/prompt_list.txt"
 THOMPSON_BIN = "/data/local/tmp/cppllama-bundle/llama.cpp/thompson"
 LLAMA_DIR = "/data/local/tmp/cppllama-bundle/llama.cpp"
 LOAD_STABILIZATION_TIME = 3  # seconds
@@ -185,62 +185,111 @@ def get_ram_percent(device):
         return -1
 
 
+import subprocess
+import time
+import os
+import signal
+
 def run_slm_and_time(device, prompt, max_tokens):
-    """Run SLM on device and measure timing."""
-    
-    # Escape prompt properly - replace double quotes with single quotes to avoid shell issues
+    """
+    Runs SLM on Android device via ADB, monitors output for '>' prompt,
+    and injects SIGINT (Ctrl+C) to terminate generation.
+    """
     prompt_escaped = prompt.replace('"', "'")
     
-    cmd = (
-        f'adb -s {device} shell "'
-        f'cd {LLAMA_DIR} && '
-        f'export LD_LIBRARY_PATH={LLAMA_DIR}/build/bin/ && '
-        f'./build/bin/llama-cli -n {max_tokens} '
-        f'-m models/llama-3.2-3b-instruct-q4_k_m.gguf '
-        f'-p \\"{prompt_escaped}\\" '
-        f'-no-cnv --log-timestamps --log-file stats.txt --temp 0"'
-    )
+    # We use a single command string for ADB shell
+    cmd = [
+        "adb", "-s", device, "shell",
+        f"cd {LLAMA_DIR} && "
+        f"export LD_LIBRARY_PATH={LLAMA_DIR}/build/bin/ && "
+        f"./build/bin/llama-cli -n {max_tokens} "
+        f"-m models/llama-3.2-3b-instruct-q4_k_m.gguf "
+        f"-p \"{prompt_escaped}\" "
+        f"--temp 0"
+    ]
     
-    log_info(f"Running SLM on device (max_tokens={max_tokens})...")
+    log_info(f"Running SLM on device {device} (max_tokens={max_tokens})...")
     
     start_time = time.time()
-    
+    all_lines = []
+    actual_ttft = 0.0
+    model_loaded = False
+
+    # Start the process with a pipe for stdin/stdout
+    # stdin=PIPE allows us to send the Ctrl+C character
+    process = subprocess.Popen(
+        cmd,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1
+    )
+
     try:
-        # Capture output to avoid clutter, but show progress
-        result = subprocess.run(cmd, shell=True, capture_output=True, text=True)
-        end_time = time.time()
-        total_time = end_time - start_time
+        while True:
+            line = process.stdout.readline()
+            if not line and process.poll() is not None:
+                break
+            
+            if line:
+                clean_line = line.strip()
+                all_lines.append(clean_line)
 
-        log_info(f"  Return code: {result.returncode}")
-        log_info(f"  Total execution time: {total_time:.2f} sec")
+                # 1. Detect Model Load / Sampler Init
+                if not model_loaded and "sampler params:" in clean_line:
+                    model_loaded = True
+                    actual_ttft = time.time() - start_time
+                    log_info(f"  Model loaded, TTFT: {actual_ttft:.3f}s")
 
-        if result.returncode != 0:
-            log_error(f"SLM execution failed with return code {result.returncode}")
-            if result.stderr:
-                log_error(f"  Error: {result.stderr[:200]}")
-            return None
-
-        log_success(f"SLM executed successfully in {total_time:.2f}s")
-
-        # Parse performance metrics from the stats file
-        perf = parse_llama_perf_from_file(device)
-        if not perf:
-            log_error("Failed to parse performance metrics from stats.txt")
-            return None
-
-        # Add actual latency (total execution time)
-        perf['actual_latency'] = total_time
-
-        log_info(f"  TTFT (final): {perf['ttft_final']:.3f} sec")
-        log_info(f"  Stream speed: {perf['stream_speed']:.2f} tokens/sec")
-        log_info(f"  Tokens generated: {perf['tokens']}")
-        log_info(f"  Actual latency: {total_time:.2f} sec")
-
-        return perf
+                # 2. Detect the '>' prompt
+                if model_loaded and clean_line == ">":
+                    log_info("  Prompt '>' detected. Injecting SIGINT...")
+                    # Send ASCII ETX (Ctrl+C) to the remote process stdin
+                    process.stdin.write('\x03')
+                    process.stdin.flush()
+                    break
 
     except Exception as e:
         log_error(f"Exception during SLM execution: {e}")
-        return None
+    finally:
+        # Clean up process
+        process.terminate()
+        process.wait()
+
+    total_time = time.time() - start_time
+
+    # --- Metrics Parsing ---
+    # We parse the captured output (all_lines) to match your C++ logic
+    generated_output = []
+    in_generation = False
+    for line in all_lines:
+        if line.startswith("generate:"):
+            in_generation = True
+            continue
+        if "llama_perf_sampler" in line:
+            in_generation = False
+            break
+        if in_generation:
+            skip_keywords = ["llama_perf", "sampler", "common_", "load:", "init:", "print_info", "llama_context", "llama_model_loader"]
+            if any(key in line for key in skip_keywords):
+                continue
+            generated_output.append(line)
+
+    output_text = "\n".join(generated_output) if generated_output else ""
+    tokens_generated = len(output_text.split())
+    
+    gen_duration = total_time - actual_ttft
+    actual_tps = tokens_generated / gen_duration if gen_duration > 0 else 0
+
+    # Return structure compatible with your existing parser/stats
+    return {
+        'ttft_final': actual_ttft,
+        'stream_speed': actual_tps,
+        'tokens': tokens_generated,
+        'actual_latency': total_time,
+        'returncode': process.returncode
+    }
 
 
 def thompson_feedback(device, cpu_norm, ram_norm, prompt_norm, actual_ttft, actual_speed):
@@ -604,10 +653,10 @@ def main():
                 # Normalize features for Thompson Sampler
                 # Use TARGET CPU (for consistency with original data collection)
                 # Use ACTUAL RAM (more accurate representation)
-                cpu_norm = cpu_target / 100.0
-                ram_norm = ram_actual / 100.0 if ram_actual > 0 else ram_target / 100.0
+                cpu_norm = cpu_target 
+                ram_norm = ram_actual if ram_actual > 0 else ram_target 
                 prompt_length = len(prompt)
-                prompt_norm = min(prompt_length / 500.0, 1.0)  # Normalize to ~500 chars
+                prompt_norm = prompt_length  # Normalize to ~500 chars
                 
                 log_info(f"Training features: CPU={cpu_norm:.3f} (target), RAM={ram_norm:.3f} (actual), Prompt={prompt_norm:.3f}")
                 
