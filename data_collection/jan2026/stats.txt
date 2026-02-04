@@ -706,7 +706,7 @@ attach_threadpool: call
 
 system_info: n_threads = 8 (n_threads_batch = 8) / 8 | CPU : NEON = 1 | ARM_FMA = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
 
-sampler seed: 1577408450
+sampler seed: 3612569977
 sampler params: 
 	repeat_last_n = 64, repeat_penalty = 1.000, frequency_penalty = 0.000, presence_penalty = 0.000
 	dry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 4096
@@ -715,17 +715,15 @@ sampler params:
 sampler chain: logits -> logit-bias -> penalties -> dry -> top-n-sigma -> top-k -> typical -> top-p -> min-p -> xtc -> temp-ext -> dist 
 generate: n_ctx = 4096, n_batch = 2048, n_predict = 30, n_keep = 1
 
-Plmk oijn uhyb tgvf rdce swxa qazw sxed cfvr tgby hnuj mikl opl iuyh tgbv frde cxsw qazt yhgf redx swqp loki juhg ybvf tcdr. 
+Zaqw sxcd evfr tgby hnuj mikl oipl uhyg tbvf rcde xswz aqwx sedc vfrt gbhy nujm ikol puhg ytbv fcrd esxw zaqw sxed cvfr tgby hnuj mikl opli uyhg tbvf crde sxwz aqpl okmi jnuh bygv tfcr dxes wzaq xcde vfbg tyhn ujmi kolp iuyh gtbv frcd eswx zaqw xsed cvfr tgby hnuj miok lpoi uhyg btfv rcde xswz. 
 
-This appears to be some sort of cipher or encoded message. I'll attempt to decipher it.
+Vbhy ytbv fcrd esxw zaqw sxed cvfr tgby hnuj mikl oipl uhy
 
-First, let me try to identify the type of
-
-llama_perf_sampler_print:    sampling time =       6.61 ms /    91 runs   (    0.07 ms per token, 13760.77 tokens per second)
-llama_perf_context_print:        load time =    2591.63 ms
-llama_perf_context_print: prompt eval time =   10786.00 ms /    61 tokens (  176.82 ms per token,     5.66 tokens per second)
-llama_perf_context_print:        eval time =   48839.19 ms /    29 runs   ( 1684.11 ms per token,     0.59 tokens per second)
-llama_perf_context_print:       total time =   59698.07 ms /    90 tokens
+llama_perf_sampler_print:    sampling time =       7.13 ms /   176 runs   (    0.04 ms per token, 24694.82 tokens per second)
+llama_perf_context_print:        load time =    1812.97 ms
+llama_perf_context_print: prompt eval time =   21167.96 ms /   146 tokens (  144.99 ms per token,     6.90 tokens per second)
+llama_perf_context_print:        eval time =   12629.87 ms /    29 runs   (  435.51 ms per token,     2.30 tokens per second)
+llama_perf_context_print:       total time =   33859.59 ms /   175 tokens
 llama_perf_context_print:    graphs reused =         28
 llama_memory_breakdown_print: | memory breakdown [MiB] | total   free    self   model   context   compute    unaccounted |
 llama_memory_breakdown_print: |   - Host               |                 2622 =  1918 +     448 +     256                |
