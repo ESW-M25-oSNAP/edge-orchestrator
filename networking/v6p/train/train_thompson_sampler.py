@@ -185,111 +185,62 @@ def get_ram_percent(device):
         return -1
 
 
-import subprocess
-import time
-import os
-import signal
-
 def run_slm_and_time(device, prompt, max_tokens):
-    """
-    Runs SLM on Android device via ADB, monitors output for '>' prompt,
-    and injects SIGINT (Ctrl+C) to terminate generation.
-    """
+    """Run SLM on device and measure timing."""
+    
+    # Escape prompt properly - replace double quotes with single quotes to avoid shell issues
     prompt_escaped = prompt.replace('"', "'")
     
-    # We use a single command string for ADB shell
-    cmd = [
-        "adb", "-s", device, "shell",
-        f"cd {LLAMA_DIR} && "
-        f"export LD_LIBRARY_PATH={LLAMA_DIR}/build/bin/ && "
-        f"./build/bin/llama-cli -n {max_tokens} "
-        f"-m models/llama-3.2-3b-instruct-q4_k_m.gguf "
-        f"-p \"{prompt_escaped}\" "
-        f"--temp 0"
-    ]
+    cmd = (
+        f'adb -s {device} shell "'
+        f'cd {LLAMA_DIR} && '
+        f'export LD_LIBRARY_PATH={LLAMA_DIR}/build/bin/ && '
+        f'./build/bin/llama-cli -n {max_tokens} '
+        f'-m models/llama-3.2-3b-instruct-q4_k_m.gguf '
+        f'-p \\"{prompt_escaped}\\" '
+        f'-no-cnv --log-timestamps --log-file stats.txt --temp 0"'
+    )
     
-    log_info(f"Running SLM on device {device} (max_tokens={max_tokens})...")
+    log_info(f"Running SLM on device (max_tokens={max_tokens})...")
     
     start_time = time.time()
-    all_lines = []
-    actual_ttft = 0.0
-    model_loaded = False
-
-    # Start the process with a pipe for stdin/stdout
-    # stdin=PIPE allows us to send the Ctrl+C character
-    process = subprocess.Popen(
-        cmd,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        bufsize=1
-    )
-
+    
     try:
-        while True:
-            line = process.stdout.readline()
-            if not line and process.poll() is not None:
-                break
-            
-            if line:
-                clean_line = line.strip()
-                all_lines.append(clean_line)
+        # Capture output to avoid clutter, but show progress
+        result = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+        end_time = time.time()
+        total_time = end_time - start_time
 
-                # 1. Detect Model Load / Sampler Init
-                if not model_loaded and "sampler params:" in clean_line:
-                    model_loaded = True
-                    actual_ttft = time.time() - start_time
-                    log_info(f"  Model loaded, TTFT: {actual_ttft:.3f}s")
+        log_info(f"  Return code: {result.returncode}")
+        log_info(f"  Total execution time: {total_time:.2f} sec")
 
-                # 2. Detect the '>' prompt
-                if model_loaded and clean_line == ">":
-                    log_info("  Prompt '>' detected. Injecting SIGINT...")
-                    # Send ASCII ETX (Ctrl+C) to the remote process stdin
-                    process.stdin.write('\x03')
-                    process.stdin.flush()
-                    break
+        if result.returncode != 0:
+            log_error(f"SLM execution failed with return code {result.returncode}")
+            if result.stderr:
+                log_error(f"  Error: {result.stderr[:200]}")
+            return None
+
+        log_success(f"SLM executed successfully in {total_time:.2f}s")
+
+        # Parse performance metrics from the stats file
+        perf = parse_llama_perf_from_file(device)
+        if not perf:
+            log_error("Failed to parse performance metrics from stats.txt")
+            return None
+
+        # Add actual latency (total execution time)
+        perf['actual_latency'] = total_time
+
+        log_info(f"  TTFT (final): {perf['ttft_final']:.3f} sec")
+        log_info(f"  Stream speed: {perf['stream_speed']:.2f} tokens/sec")
+        log_info(f"  Tokens generated: {perf['tokens']}")
+        log_info(f"  Actual latency: {total_time:.2f} sec")
+
+        return perf
 
     except Exception as e:
         log_error(f"Exception during SLM execution: {e}")
-    finally:
-        # Clean up process
-        process.terminate()
-        process.wait()
-
-    total_time = time.time() - start_time
-
-    # --- Metrics Parsing ---
-    # We parse the captured output (all_lines) to match your C++ logic
-    generated_output = []
-    in_generation = False
-    for line in all_lines:
-        if line.startswith("generate:"):
-            in_generation = True
-            continue
-        if "llama_perf_sampler" in line:
-            in_generation = False
-            break
-        if in_generation:
-            skip_keywords = ["llama_perf", "sampler", "common_", "load:", "init:", "print_info", "llama_context", "llama_model_loader"]
-            if any(key in line for key in skip_keywords):
-                continue
-            generated_output.append(line)
-
-    output_text = "\n".join(generated_output) if generated_output else ""
-    tokens_generated = len(output_text.split())
-    
-    gen_duration = total_time - actual_ttft
-    actual_tps = tokens_generated / gen_duration if gen_duration > 0 else 0
-
-    # Return structure compatible with your existing parser/stats
-    return {
-        'ttft_final': actual_ttft,
-        'stream_speed': actual_tps,
-        'tokens': tokens_generated,
-        'actual_latency': total_time,
-        'returncode': process.returncode
-    }
+        return None
 
 
 def thompson_feedback(device, cpu_norm, ram_norm, prompt_norm, actual_ttft, actual_speed):
@@ -441,29 +392,6 @@ def wait_for_load_stabilization(device, target_cpu, target_ram, tolerance_pct=15
     log_warning(f"⚠ Load did not stabilize within {max_attempts} attempts. Using last values: CPU={cpu_actual:.1f}%, RAM={ram_actual:.1f}%")
     return cpu_actual, ram_actual
 
-def get_completed_iterations(output_file):
-    """
-    Reads the existing output CSV and returns a set of completed 
-    (cpu_target, ram_target, prompt_idx) tuples.
-    """
-    completed = set()
-    if not os.path.exists(output_file):
-        return completed
-
-    try:
-        with open(output_file, 'r', encoding='utf-8') as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                # We identify a unique "task" by the target loads and the specific prompt index
-                cpu = int(row['cpu_load_target'])
-                ram = int(row['ram_load_target'])
-                p_idx = int(row['prompt_number'])
-                completed.add((cpu, ram, p_idx))
-    except Exception as e:
-        log_warning(f"Could not parse existing output file for resume: {e}")
-    
-    return completed
-
 
 def main():
     parser = argparse.ArgumentParser(
@@ -549,6 +477,29 @@ def main():
     
     log_info(f"Loaded {len(prompts)} prompts")
     
+    # Initialize CSV output
+    try:
+        with open(args.output, 'w', newline='', encoding='utf-8') as f:
+            writer = csv.writer(f)
+            writer.writerow([
+                'iteration', 'cpu_load_target', 'ram_load_target',
+                'cpu_load_actual', 'ram_load_actual',
+                'prompt_number', 'max_tokens', 'prompt_length', 'prompt_preview',
+                'predicted_score',
+                'actual_ttft', 'actual_tps', 'tokens',
+                'calculated_latency',
+                'actual_latency',
+                'calc_minus_pred',
+                'actual_minus_calc',
+                'actual_minus_pred',
+                'cpu_norm', 'ram_norm', 'prompt_norm',
+                'feedback_success'
+            ])
+        log_success(f"Initialized output file: {args.output}")
+    except Exception as e:
+        log_error(f"Failed to create output file: {e}")
+        sys.exit(1)
+    
     # Banner
     print(f"\n{Colors.BOLD}{'='*80}{Colors.ENDC}")
     print(f"{Colors.BOLD}Thompson Sampler Training Script (with Score Validation){Colors.ENDC}")
@@ -560,34 +511,7 @@ def main():
     print(f"Output: {args.output}")
     print(f"{Colors.BOLD}{'='*80}{Colors.ENDC}\n")
     
-    completed_tasks = get_completed_iterations(args.output)
-    if completed_tasks:
-        log_info(f"Resuming training. Found {len(completed_tasks)} iterations already completed.")
-
-    # 4. Initialize CSV output (Write header only if file is new)
-    file_exists = os.path.exists(args.output)
-    try:
-        if not file_exists:
-            with open(args.output, 'w', newline='', encoding='utf-8') as f:
-                writer = csv.writer(f)
-                writer.writerow([
-                    'iteration', 'cpu_load_target', 'ram_load_target',
-                    'cpu_load_actual', 'ram_load_actual',
-                    'prompt_number', 'max_tokens', 'prompt_length', 'prompt_preview',
-                    'predicted_score', 'actual_ttft', 'actual_tps', 'tokens',
-                    'calculated_latency', 'actual_latency', 'calc_minus_pred',
-                    'actual_minus_calc', 'actual_minus_pred', 'cpu_norm', 
-                    'ram_norm', 'prompt_norm', 'feedback_success'
-                ])
-            log_success(f"Initialized new output file: {args.output}")
-    except Exception as e:
-        log_error(f"Failed to create/access output file: {e}")
-        sys.exit(1)
-    
-    # Banner
-    print(f"\n{Colors.BOLD}{'='*80}{Colors.ENDC}")
-    print(f"{Colors.BOLD}Thompson Sampler Training Script (with Resume Support){Colors.ENDC}")
-    print(f"{Colors.BOLD}{'='*80}{Colors.ENDC}")
+    iteration = 0
     
     # Generate all load point combinations
     load_points = []
@@ -595,25 +519,16 @@ def main():
         for ram_target in range(args.ram_start, args.ram_end + 1, args.ram_step):
             load_points.append((cpu_target, ram_target))
     
-    # Keep randomization consistent with original methodology
-    random.seed(42) # Optional: seed for reproducible shuffle if desired
+    # Randomize load points (like original host_harness)
     random.shuffle(load_points)
     
     total_load_points = len(load_points)
-    iteration = 0
     total_iterations = total_load_points * len(prompts)
+    
+    log_info(f"Randomized {total_load_points} load points for training")
     
     # Main training loop: iterate over RANDOMIZED load points (OUTER LOOP)
     for load_idx, (cpu_target, ram_target) in enumerate(load_points, 1):
-
-        all_prompts_at_load_done = all(
-            (cpu_target, ram_target, p_idx) in completed_tasks 
-            for p_idx in range(1, len(prompts) + 1)
-        )
-        
-        if all_prompts_at_load_done:
-            iteration += len(prompts)
-            continue
             
         print(f"\n{Colors.HEADER}{'='*80}{Colors.ENDC}")
         print(f"{Colors.HEADER}Load Point {load_idx}/{total_load_points}: CPU={cpu_target}%, RAM={ram_target}%{Colors.ENDC}")
@@ -653,7 +568,7 @@ def main():
                 # Normalize features for Thompson Sampler
                 # Use TARGET CPU (for consistency with original data collection)
                 # Use ACTUAL RAM (more accurate representation)
-                cpu_norm = cpu_target 
+                cpu_norm = cpu_target
                 ram_norm = ram_actual if ram_actual > 0 else ram_target 
                 prompt_length = len(prompt)
                 prompt_norm = prompt_length  # Normalize to ~500 chars

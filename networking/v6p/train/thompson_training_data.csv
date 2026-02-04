@@ -1,2 +1,7 @@
 iteration,cpu_load_target,ram_load_target,cpu_load_actual,ram_load_actual,prompt_number,max_tokens,prompt_length,prompt_preview,predicted_score,actual_ttft,actual_tps,tokens,calculated_latency,actual_latency,calc_minus_pred,actual_minus_calc,actual_minus_pred,cpu_norm,ram_norm,prompt_norm,feedback_success
-1,97,49,12.30,85.37,1,100,791,Act as a Senior HR Data Analyst and Talent Develop,26.288,59.289,1.27,241,248.634,213.593,222.345,-35.041,187.304,0.9700,0.8537,1.0000,Yes
+1,49,13,17.60,47.33,1,100,791,Act as a Senior HR Data Analyst and Talent Develop,62.013,30.431,2.65,241,121.257,95.577,59.244,-25.681,33.564,49.0000,47.3322,791.0000,Yes
+2,49,13,17.70,47.33,2,150,527,Act as a Senior HR Compensation & Benefits Consult,64.122,25.980,2.21,269,147.627,126.218,83.505,-21.410,62.096,49.0000,47.3334,527.0000,Yes
+3,49,13,17.83,47.48,3,200,1027,Act as a Senior Project Manager and Executive Admi,91.517,44.548,2.31,419,226.053,187.240,134.536,-38.813,95.723,49.0000,47.4819,1027.0000,Yes
+4,19,49,18.03,83.40,1,100,791,Act as a Senior HR Data Analyst and Talent Develop,51.811,FAILED,FAILED,FAILED,N/A,N/A,N/A,N/A,N/A,19.0000,83.3978,791.0000,No
+5,19,49,N/A,N/A,2,150,527,Act as a Senior HR Compensation & Benefits Consult,N/A,FAILED,FAILED,FAILED,N/A,N/A,N/A,N/A,N/A,19.0000,49.0000,527.0000,No
+6,19,49,N/A,N/A,3,200,1027,Act as a Senior Project Manager and Executive Admi,N/A,FAILED,FAILED,FAILED,N/A,N/A,N/A,N/A,N/A,19.0000,49.0000,1027.0000,No
