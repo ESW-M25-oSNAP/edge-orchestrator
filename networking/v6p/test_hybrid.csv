@@ -1,1 +1,0 @@
-iteration,cpu_load_target,ram_load_target,cpu_load_actual,ram_load_actual,prompt_number,max_tokens,prompt_length,prompt_preview,predicted_score,actual_ttft,actual_tps,tokens,calculated_latency,actual_latency,calc_minus_pred,actual_minus_calc,actual_minus_pred,cpu_norm,ram_norm,prompt_norm,feedback_success

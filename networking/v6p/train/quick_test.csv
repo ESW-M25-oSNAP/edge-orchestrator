@@ -1,1 +1,0 @@
-iteration,cpu_load_target,ram_load_target,cpu_load_actual,ram_load_actual,prompt_number,max_tokens,prompt_length,prompt_preview,tokens,ttft_sec,stream_speed_tps,cpu_norm,ram_norm,prompt_norm,feedback_success
