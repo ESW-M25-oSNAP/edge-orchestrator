@@ -13,7 +13,7 @@ import random
 
 # Constants
 DEVICE_ID = "9688d142"
-OUTPUT_FILE = "dataset-8.csv"
+OUTPUT_FILE = "dataset-10.csv"
 
 def parse_llama_perf_from_file(device: str,
                               remote_path="/data/local/tmp/cppllama-bundle/llama.cpp/stats.txt",
