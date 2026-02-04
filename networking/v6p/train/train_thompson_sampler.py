@@ -9,6 +9,12 @@ CPU and RAM load points. It:
 3. Collects actual latency metrics (TTFT, TPS)
 4. Performs feedback loop to update Thompson Sampler knowledge matrices
 
+TRAINING METHODOLOGY (Updated Feb 2026):
+- Uses TARGET CPU load for Thompson features (consistent with initialization data)
+- Uses ACTUAL RAM load for Thompson features (more accurate representation)
+- Both load generators use target values to set system load
+- This hybrid approach balances consistency with accuracy
+
 Based on host_harness_final.py pattern with Thompson Sampler integration.
 """
 
@@ -192,7 +198,7 @@ def run_slm_and_time(device, prompt, max_tokens):
         f'./build/bin/llama-cli -n {max_tokens} '
         f'-m models/llama-3.2-3b-instruct-q4_k_m.gguf '
         f'-p \\"{prompt_escaped}\\" '
-        f'-no-cnv --log-timestamps --log-file stats.txt"'
+        f'-no-cnv --log-timestamps --log-file stats.txt --temp 0"'
     )
     
     log_info(f"Running SLM on device (max_tokens={max_tokens})...")
@@ -222,9 +228,13 @@ def run_slm_and_time(device, prompt, max_tokens):
             log_error("Failed to parse performance metrics from stats.txt")
             return None
 
+        # Add actual latency (total execution time)
+        perf['actual_latency'] = total_time
+
         log_info(f"  TTFT (final): {perf['ttft_final']:.3f} sec")
         log_info(f"  Stream speed: {perf['stream_speed']:.2f} tokens/sec")
         log_info(f"  Tokens generated: {perf['tokens']}")
+        log_info(f"  Actual latency: {total_time:.2f} sec")
 
         return perf
 
@@ -258,34 +268,32 @@ def thompson_feedback(device, cpu_norm, ram_norm, prompt_norm, actual_ttft, actu
         return False
 
 
-def thompson_predict(device, cpu_norm, ram_norm, prompt_norm):
-    """Get Thompson Sampler prediction BEFORE running inference."""
+def thompson_predict(device, cpu_norm, ram_norm, prompt_norm, pred_tokens):
+    """Get Thompson Sampler score (predicted latency) BEFORE running inference."""
     
     cmd = (
         f'adb -s {device} shell "'
         f'cd {LLAMA_DIR} && '
         f'export LD_LIBRARY_PATH=./build/bin:$LD_LIBRARY_PATH && '
-        f'{THOMPSON_BIN} score {cpu_norm} {ram_norm} {prompt_norm}"'
+        f'{THOMPSON_BIN} score {cpu_norm} {ram_norm} {prompt_norm} {pred_tokens}"'
     )
     
     try:
         result = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=30)
         
         if result.returncode == 0:
-            # Parse output: "predicted_ttft predicted_tps"
+            # Parse output: "thompson_score"
             output = result.stdout.strip()
-            parts = output.split()
-            if len(parts) >= 2:
-                predicted_ttft = float(parts[0])
-                predicted_tps = float(parts[1])
-                log_info(f"Thompson prediction: TTFT={predicted_ttft:.3f}s, TPS={predicted_tps:.2f}")
-                return predicted_ttft, predicted_tps
-            else:
+            try:
+                thompson_score = float(output)
+                log_info(f"Thompson score (predicted latency): {thompson_score:.3f}s")
+                return thompson_score
+            except ValueError:
                 log_error(f"Unexpected Thompson output format: {output}")
-                return None, None
+                return None
         else:
             log_error(f"Thompson prediction failed: {result.stderr[:200]}")
-            return None, None
+            return None
             
     except Exception as e:
         log_error(f"Exception during Thompson prediction: {e}")
@@ -297,9 +305,12 @@ def start_load(device, cpu_pct, ram_pct):
     
     log_info(f"Starting load generators: CPU={cpu_pct}%, RAM={ram_pct}%")
     
+    # Load generators are in /data/local/tmp/cppllama-bundle (parent directory)
+    LOAD_DIR = "/data/local/tmp/cppllama-bundle"
+    
     # Start loadgen (CPU)
     loadgen_proc = subprocess.Popen(
-        f"adb -s {device} shell 'cd {LLAMA_DIR} && ./loadgen {cpu_pct} 8 &'",
+        f"adb -s {device} shell 'cd {LOAD_DIR} && chmod +x loadgen && ./loadgen {cpu_pct} 8 &'",
         shell=True,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL
@@ -307,15 +318,15 @@ def start_load(device, cpu_pct, ram_pct):
     
     # Start ramload (RAM)
     ramload_proc = subprocess.Popen(
-        f"adb -s {device} shell 'cd {LLAMA_DIR} && ./ramload {ram_pct} 8 &'",
+        f"adb -s {device} shell 'cd {LOAD_DIR} && chmod +x ramload && ./ramload {ram_pct} 8 &'",
         shell=True,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL
     )
     
-    # Wait for stabilization
-    log_info(f"Waiting {LOAD_STABILIZATION_TIME}s for load stabilization...")
-    time.sleep(LOAD_STABILIZATION_TIME)
+    # Wait for stabilization (match host_harness timing)
+    log_info(f"Waiting 1s for load stabilization...")
+    time.sleep(1)
     
     return loadgen_proc, ramload_proc
 
@@ -335,6 +346,51 @@ def stop_load(device, loadgen_proc, ramload_proc):
         ramload_proc.terminate()
     except:
         pass
+
+
+def wait_for_load_stabilization(device, target_cpu, target_ram, tolerance_pct=15, max_attempts=10, check_interval=2):
+    """
+    Wait until actual CPU/RAM loads are within tolerance of target values.
+    
+    Args:
+        device: Device ID
+        target_cpu: Target CPU load percentage
+        target_ram: Target RAM load percentage
+        tolerance_pct: Acceptable deviation percentage (default: 15%)
+        max_attempts: Maximum number of attempts (default: 10)
+        check_interval: Seconds between checks (default: 2)
+    
+    Returns:
+        (cpu_actual, ram_actual) or (None, None) if timeout
+    """
+    log_info(f"Waiting for load to stabilize near CPU={target_cpu}%, RAM={target_ram}% (±{tolerance_pct}% tolerance)")
+    
+    for attempt in range(1, max_attempts + 1):
+        cpu_actual = get_cpu_load(device)
+        ram_actual = get_ram_percent(device)
+        
+        if cpu_actual < 0 or ram_actual < 0:
+            log_warning(f"Attempt {attempt}/{max_attempts}: Failed to read metrics")
+            time.sleep(check_interval)
+            continue
+        
+        # Calculate deviations
+        cpu_deviation = abs(cpu_actual - target_cpu)
+        ram_deviation = abs(ram_actual - target_ram)
+        
+        log_info(f"Attempt {attempt}/{max_attempts}: CPU={cpu_actual:.1f}% (target {target_cpu}%, dev {cpu_deviation:.1f}%), "
+                f"RAM={ram_actual:.1f}% (target {target_ram}%, dev {ram_deviation:.1f}%)")
+        
+        # Check if within tolerance
+        if cpu_deviation <= tolerance_pct and ram_deviation <= tolerance_pct:
+            log_success(f"✓ Load stabilized: CPU={cpu_actual:.1f}%, RAM={ram_actual:.1f}%")
+            return cpu_actual, ram_actual
+        
+        if attempt < max_attempts:
+            time.sleep(check_interval)
+    
+    log_warning(f"⚠ Load did not stabilize within {max_attempts} attempts. Using last values: CPU={cpu_actual:.1f}%, RAM={ram_actual:.1f}%")
+    return cpu_actual, ram_actual
 
 
 def main():
@@ -429,10 +485,13 @@ def main():
                 'iteration', 'cpu_load_target', 'ram_load_target',
                 'cpu_load_actual', 'ram_load_actual',
                 'prompt_number', 'max_tokens', 'prompt_length', 'prompt_preview',
-                'predicted_ttft', 'predicted_tps',
+                'predicted_score',
                 'actual_ttft', 'actual_tps', 'tokens',
-                'ttft_error', 'tps_error',
-                'ttft_abs_error', 'tps_abs_error',
+                'calculated_latency',
+                'actual_latency',
+                'calc_minus_pred',
+                'actual_minus_calc',
+                'actual_minus_pred',
                 'cpu_norm', 'ram_norm', 'prompt_norm',
                 'feedback_success'
             ])
@@ -443,7 +502,7 @@ def main():
     
     # Banner
     print(f"\n{Colors.BOLD}{'='*80}{Colors.ENDC}")
-    print(f"{Colors.BOLD}Thompson Sampler Training Script (with Prediction Validation){Colors.ENDC}")
+    print(f"{Colors.BOLD}Thompson Sampler Training Script (with Score Validation){Colors.ENDC}")
     print(f"{Colors.BOLD}{'='*80}{Colors.ENDC}")
     print(f"Device: {args.device}")
     print(f"Prompts: {len(prompts)} from {args.prompts}")
@@ -479,6 +538,16 @@ def main():
         loadgen_proc, ramload_proc = start_load(args.device, cpu_target, ram_target)
         
         try:
+            # Wait 1 second for load (match host_harness methodology)
+            print("Waiting 1 second for load stabilization...")
+            time.sleep(1)
+            
+            # Take first measurement (no retry loop)
+            cpu_actual = get_cpu_load(args.device)
+            ram_actual = get_ram_percent(args.device)
+            
+            log_info(f"Initial load: CPU={cpu_actual:.1f}%, RAM={ram_actual:.1f}%")
+            
             # Process each prompt at this load point (INNER LOOP)
             for prompt_idx, prompt in enumerate(prompts, 1):
                 iteration += 1
@@ -490,37 +559,51 @@ def main():
                 print(f"\n{Colors.OKCYAN}--- Iteration {iteration}/{total_iterations} ---{Colors.ENDC}")
                 print(f"{Colors.OKCYAN}Prompt {prompt_idx}/{len(prompts)}: {prompt[:60]}... (max_tokens={max_tokens}){Colors.ENDC}")
                 
-                # Measure actual CPU/RAM load
+                # Get current load (single measurement, no retry)
                 cpu_actual = get_cpu_load(args.device)
                 ram_actual = get_ram_percent(args.device)
                 
-                log_info(f"Actual load: CPU={cpu_actual:.1f}%, RAM={ram_actual:.1f}%")
+                log_info(f"Current load: CPU={cpu_actual:.1f}%, RAM={ram_actual:.1f}%")
                 
                 # Normalize features for Thompson Sampler
-                cpu_norm = cpu_actual / 100.0 if cpu_actual > 0 else cpu_target / 100.0
+                # Use TARGET CPU (for consistency with original data collection)
+                # Use ACTUAL RAM (more accurate representation)
+                cpu_norm = cpu_target / 100.0
                 ram_norm = ram_actual / 100.0 if ram_actual > 0 else ram_target / 100.0
                 prompt_length = len(prompt)
                 prompt_norm = min(prompt_length / 500.0, 1.0)  # Normalize to ~500 chars
                 
-                # STEP 1: Get Thompson prediction BEFORE running inference
-                predicted_ttft, predicted_tps = thompson_predict(args.device, cpu_norm, ram_norm, prompt_norm)
+                log_info(f"Training features: CPU={cpu_norm:.3f} (target), RAM={ram_norm:.3f} (actual), Prompt={prompt_norm:.3f}")
+                
+                # STEP 1: Get Thompson score (predicted latency) BEFORE running inference
+                predicted_score = thompson_predict(args.device, cpu_norm, ram_norm, prompt_norm, max_tokens)
                 
                 # STEP 2: Run SLM with appropriate max_tokens
                 perf = run_slm_and_time(args.device, prompt, max_tokens)
                 
                 if perf:
-                    # Calculate prediction errors
+                    # Extract actual metrics
                     actual_ttft = perf['ttft_final']
                     actual_tps = perf['stream_speed']
-                    ttft_error = (predicted_ttft - actual_ttft) if predicted_ttft is not None else None
-                    tps_error = (predicted_tps - actual_tps) if predicted_tps is not None else None
-                    ttft_abs_error = abs(ttft_error) if ttft_error is not None else None
-                    tps_abs_error = abs(tps_error) if tps_error is not None else None
+                    tokens_generated = perf['tokens']
+                    actual_latency = perf['actual_latency']
+                    
+                    # Calculate latency using formula: TTFT + (tokens / TPS)
+                    calculated_latency = actual_ttft + (tokens_generated / actual_tps)
+                    
+                    # Calculate errors
+                    calc_minus_pred = (calculated_latency - predicted_score) if predicted_score is not None else None
+                    actual_minus_calc = actual_latency - calculated_latency
+                    actual_minus_pred = (actual_latency - predicted_score) if predicted_score is not None else None
                     
                     # Display comparison
-                    if predicted_ttft is not None:
-                        log_info(f"TTFT: Predicted={predicted_ttft:.3f}s, Actual={actual_ttft:.3f}s, Error={ttft_error:.3f}s, Abs Error={ttft_abs_error:.3f}s")
-                        log_info(f"TPS:  Predicted={predicted_tps:.2f}, Actual={actual_tps:.2f}, Error={tps_error:.2f}, Abs Error={tps_abs_error:.2f}")
+                    if predicted_score is not None:
+                        log_info(f"Predicted score: {predicted_score:.3f}s")
+                        log_info(f"Calculated latency (TTFT + tokens/TPS): {calculated_latency:.3f}s")
+                        log_info(f"Actual latency (wall clock): {actual_latency:.3f}s")
+                        log_info(f"Calc - Pred: {calc_minus_pred:.3f}s")
+                        log_info(f"Actual - Calc: {actual_minus_calc:.3f}s")
+                        log_info(f"Actual - Pred: {actual_minus_pred:.3f}s")
                     
                     # STEP 3: Perform Thompson Sampler feedback
                     feedback_success = thompson_feedback(
@@ -532,7 +615,7 @@ def main():
                         actual_tps
                     )
                     
-                    # Log to CSV with predictions
+                    # Log to CSV with new metrics
                     with open(args.output, 'a', newline='', encoding='utf-8') as f:
                         writer = csv.writer(f)
                         writer.writerow([
@@ -545,15 +628,15 @@ def main():
                             max_tokens,
                             prompt_length,
                             prompt[:50],
-                            f"{predicted_ttft:.3f}" if predicted_ttft is not None else "N/A",
-                            f"{predicted_tps:.2f}" if predicted_tps is not None else "N/A",
+                            f"{predicted_score:.3f}" if predicted_score is not None else "N/A",
                             f"{actual_ttft:.3f}",
                             f"{actual_tps:.2f}",
-                            perf['tokens'],
-                            f"{ttft_error:.3f}" if ttft_error is not None else "N/A",
-                            f"{tps_error:.2f}" if tps_error is not None else "N/A",
-                            f"{ttft_abs_error:.3f}" if ttft_abs_error is not None else "N/A",
-                            f"{tps_abs_error:.2f}" if tps_abs_error is not None else "N/A",
+                            tokens_generated,
+                            f"{calculated_latency:.3f}",
+                            f"{actual_latency:.3f}",
+                            f"{calc_minus_pred:.3f}" if calc_minus_pred is not None else "N/A",
+                            f"{actual_minus_calc:.3f}",
+                            f"{actual_minus_pred:.3f}" if actual_minus_pred is not None else "N/A",
                             f"{cpu_norm:.4f}",
                             f"{ram_norm:.4f}",
                             f"{prompt_norm:.4f}",
@@ -577,15 +660,15 @@ def main():
                             max_tokens,
                             prompt_length,
                             prompt[:50],
-                            f"{predicted_ttft:.3f}" if predicted_ttft is not None else "N/A",
-                            f"{predicted_tps:.2f}" if predicted_tps is not None else "N/A",
+                            f"{predicted_score:.3f}" if predicted_score is not None else "N/A",
                             "FAILED",
                             "FAILED",
                             "FAILED",
                             "N/A",
                             "N/A",
-                            "N/A",  # ttft_abs_error
-                            "N/A",  # tps_abs_error
+                            "N/A",
+                            "N/A",
+                            "N/A",
                             f"{cpu_norm:.4f}",
                             f"{ram_norm:.4f}",
                             f"{prompt_norm:.4f}",

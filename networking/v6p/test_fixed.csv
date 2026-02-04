@@ -1,0 +1,4 @@
+iteration,cpu_load_target,ram_load_target,cpu_load_actual,ram_load_actual,prompt_number,max_tokens,prompt_length,prompt_preview,predicted_ttft,predicted_tps,actual_ttft,actual_tps,tokens,ttft_error,tps_error,ttft_abs_error,tps_abs_error,cpu_norm,ram_norm,prompt_norm,feedback_success
+1,30,40,5.07,38.59,1,100,791,Act as a Senior HR Data Analyst and Talent Develop,9.062,8.71,10.086,10.48,221,-1.024,-1.77,1.024,1.77,0.0507,0.3859,1.0000,Yes
+2,30,40,13.90,38.60,2,150,527,Act as a Senior HR Compensation & Benefits Consult,9.091,8.89,8.838,9.44,269,0.253,-0.55,0.253,0.55,0.1390,0.3860,1.0000,Yes
+3,30,40,22.89,38.59,3,200,1027,Act as a Senior Project Manager and Executive Admi,9.135,8.81,17.047,8.34,426,-7.912,0.47,7.912,0.47,0.2289,0.3859,1.0000,Yes
