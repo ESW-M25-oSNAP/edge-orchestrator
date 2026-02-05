@@ -29,7 +29,7 @@ import random
 from pathlib import Path
 
 # Default Constants
-DEFAULT_DEVICE_ID = "RZCT90P1WAK"
+DEFAULT_DEVICE_ID = "9688d142"
 DEFAULT_OUTPUT_FILE = "thompson_training_data.csv"
 DEFAULT_PROMPT_FILE = "../tests/RQ1/prompt_list.txt"
 THOMPSON_BIN = "/data/local/tmp/cppllama-bundle/llama.cpp/thompson"
@@ -326,7 +326,7 @@ def start_load(device, cpu_pct, ram_pct):
     
     # Wait for stabilization (match host_harness timing)
     log_info(f"Waiting 1s for load stabilization...")
-    time.sleep(1)
+    time.sleep(10)
     
     return loadgen_proc, ramload_proc
 
@@ -540,7 +540,7 @@ def main():
         try:
             # Wait 1 second for load (match host_harness methodology)
             print("Waiting 1 second for load stabilization...")
-            time.sleep(1)
+            time.sleep(10)
             
             # Take first measurement (no retry loop)
             cpu_actual = get_cpu_load(args.device)
