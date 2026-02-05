@@ -29,9 +29,9 @@ import random
 from pathlib import Path
 
 # Default Constants
-DEFAULT_DEVICE_ID = "9688d142"
+DEFAULT_DEVICE_ID = "RZCT90P1WAK"
 DEFAULT_OUTPUT_FILE = "thompson_training_data.csv"
-DEFAULT_PROMPT_FILE = "tests/RQ2/prompt_list.txt"
+DEFAULT_PROMPT_FILE = "../tests/RQ1/prompt_list.txt"
 THOMPSON_BIN = "/data/local/tmp/cppllama-bundle/llama.cpp/thompson"
 LLAMA_DIR = "/data/local/tmp/cppllama-bundle/llama.cpp"
 LOAD_STABILIZATION_TIME = 3  # seconds
@@ -568,10 +568,10 @@ def main():
                 # Normalize features for Thompson Sampler
                 # Use TARGET CPU (for consistency with original data collection)
                 # Use ACTUAL RAM (more accurate representation)
-                cpu_norm = cpu_target / 100.0
-                ram_norm = ram_actual / 100.0 if ram_actual > 0 else ram_target / 100.0
+                cpu_norm = cpu_target
+                ram_norm = ram_actual if ram_actual > 0 else ram_target 
                 prompt_length = len(prompt)
-                prompt_norm = min(prompt_length / 500.0, 1.0)  # Normalize to ~500 chars
+                prompt_norm = prompt_length  # Normalize to ~500 chars
                 
                 log_info(f"Training features: CPU={cpu_norm:.3f} (target), RAM={ram_norm:.3f} (actual), Prompt={prompt_norm:.3f}")
                 

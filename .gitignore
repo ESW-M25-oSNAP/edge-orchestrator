@@ -101,3 +101,4 @@ build/
 
 android-ndk-r27d/
 networking/src/working.txt
+venv/

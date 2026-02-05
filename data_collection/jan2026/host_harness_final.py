@@ -11,7 +11,7 @@ import sys
 import time
 import random
 
-# Constants
+
 DEVICE_ID = "RZCT90P1WAK"
 OUTPUT_FILE = "dataset-8.csv"
 

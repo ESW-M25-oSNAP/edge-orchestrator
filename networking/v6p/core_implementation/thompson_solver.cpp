@@ -270,12 +270,20 @@ double get_score(ThompsonSampler *sampler, double cpu, double ram, double prompt
     double theta_ttft_sample[DIM];
     sample_theta(sampler->A_ttft, sampler->b_ttft, sampler->variance_scale, 
                  theta_ttft_sample, rng);
+
+    // for (int i = 0; i < DIM; i++) {
+    //     printf("Theta TTFT[%d]: %.6f\n", i, theta_ttft_sample[i]);
+    // }
     
     // Sample theta_ss ~ N(theta_MAP_ss, v^2 * A_ss^-1)
     double theta_ss_sample[DIM];
     sample_theta(sampler->A_ss, sampler->b_ss, sampler->variance_scale, 
                  theta_ss_sample, rng);
     
+    // for (int i = 0; i < DIM; i++) {
+    //     printf("Theta Speed[%d]: %.6f\n", i, theta_ss_sample[i]);
+    // }
+
     // Compute simulated TTFT = theta_ttft^T * x
     double simulated_ttft = 0.0;
     for(int i = 0; i < DIM; i++) {
@@ -291,6 +299,8 @@ double get_score(ThompsonSampler *sampler, double cpu, double ram, double prompt
     // Safety: Ensure positive values
     if (simulated_ttft < 0.01) simulated_ttft = 0.01;
     if (simulated_speed < 0.1) simulated_speed = 0.1;
+
+    // printf("Simulated TTFT: %.4f s, Simulated Speed: %.4f t/s\n", simulated_ttft, simulated_speed);
     
     // Score = TTFT + (N_tokens / Speed)
     // This is total expected latency
@@ -309,6 +319,7 @@ void train(ThompsonSampler *sampler, double cpu, double ram, double prompt_len,
     for(int i = 0; i < DIM; i++) {
         for(int j = 0; j < DIM; j++) {
             sampler->A_ttft[i][j] += x[i] * x[j];
+            printf("A_ttft[%d][%d]: %.6f\n", i, j, sampler->A_ttft[i][j]);
         }
     }
     
@@ -322,11 +333,13 @@ void train(ThompsonSampler *sampler, double cpu, double ram, double prompt_len,
     // Update b_ttft: b <- b + y_ttft * x
     for(int i = 0; i < DIM; i++) {
         sampler->b_ttft[i] += actual_ttft * x[i];
+        printf("b_ttft[%d]: %.6f\n", i, sampler->b_ttft[i]);
     }
     
     // Update b_ss: b <- b + y_ss * x
     for(int i = 0; i < DIM; i++) {
         sampler->b_ss[i] += actual_speed * x[i];
+        printf("b_ss[%d]: %.6f\n", i, sampler->b_ss[i]);
     }
 }
 
