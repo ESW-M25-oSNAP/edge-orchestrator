@@ -477,28 +477,31 @@ def main():
     
     log_info(f"Loaded {len(prompts)} prompts")
     
-    # Initialize CSV output
-    try:
-        with open(args.output, 'w', newline='', encoding='utf-8') as f:
-            writer = csv.writer(f)
-            writer.writerow([
-                'iteration', 'cpu_load_target', 'ram_load_target',
-                'cpu_load_actual', 'ram_load_actual',
-                'prompt_number', 'max_tokens', 'prompt_length', 'prompt_preview',
-                'predicted_score',
-                'actual_ttft', 'actual_tps', 'tokens',
-                'calculated_latency',
-                'actual_latency',
-                'calc_minus_pred',
-                'actual_minus_calc',
-                'actual_minus_pred',
-                'cpu_norm', 'ram_norm', 'prompt_norm',
-                'feedback_success'
-            ])
-        log_success(f"Initialized output file: {args.output}")
-    except Exception as e:
-        log_error(f"Failed to create output file: {e}")
-        sys.exit(1)
+    completed_points = set()
+    comp_itr = set()
+    iteration_offset = 0
+    file_exists = os.path.exists(args.output)
+    
+    if file_exists:
+        log_info(f"Reading existing data from {args.output}...")
+        with open(args.output, 'r') as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                completed_points.add((int(row['cpu_load_target']), int(row['ram_load_target']), int(row['prompt_number'])))
+                comp_itr.add((int(row['cpu_load_target']), int(row['ram_load_target'])))
+                iteration_offset = max(iteration_offset, int(row['iteration']))
+        log_success(f"Resuming. Found {len(completed_points)} completed points.")
+
+    # CSV Headers
+    headers = ['iteration', 'cpu_load_target', 'ram_load_target', 'cpu_load_actual', 'ram_load_actual', 
+               'prompt_number', 'max_tokens', 'prompt_length', 'prompt_preview', 'predicted_score', 
+               'actual_ttft', 'actual_tps', 'tokens', 'calculated_latency', 'actual_latency', 
+               'calc_minus_pred', 'actual_minus_calc', 'actual_minus_pred', 'cpu_norm', 'ram_norm', 
+               'prompt_norm', 'feedback_success']
+
+    if not file_exists:
+        with open(args.output, 'w', newline='') as f:
+            csv.writer(f).writerow(headers)
     
     # Banner
     print(f"\n{Colors.BOLD}{'='*80}{Colors.ENDC}")
@@ -518,6 +521,13 @@ def main():
     for cpu_target in range(args.cpu_start, args.cpu_end + 1, args.cpu_step):
         for ram_target in range(args.ram_start, args.ram_end + 1, args.ram_step):
             load_points.append((cpu_target, ram_target))
+
+    if comp_itr:
+        before = len(load_points)
+        load_points = [pt for pt in load_points if pt not in comp_itr]
+        removed = before - len(load_points)
+        log_info(f"Skipping {removed} previously completed load points")
+
     
     # Randomize load points (like original host_harness)
     random.shuffle(load_points)

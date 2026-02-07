@@ -319,7 +319,7 @@ void train(ThompsonSampler *sampler, double cpu, double ram, double prompt_len,
     for(int i = 0; i < DIM; i++) {
         for(int j = 0; j < DIM; j++) {
             sampler->A_ttft[i][j] += x[i] * x[j];
-            printf("A_ttft[%d][%d]: %.6f\n", i, j, sampler->A_ttft[i][j]);
+            //printf("A_ttft[%d][%d]: %.6f\n", i, j, sampler->A_ttft[i][j]);
         }
     }
     
@@ -333,13 +333,13 @@ void train(ThompsonSampler *sampler, double cpu, double ram, double prompt_len,
     // Update b_ttft: b <- b + y_ttft * x
     for(int i = 0; i < DIM; i++) {
         sampler->b_ttft[i] += actual_ttft * x[i];
-        printf("b_ttft[%d]: %.6f\n", i, sampler->b_ttft[i]);
+        //printf("b_ttft[%d]: %.6f\n", i, sampler->b_ttft[i]);
     }
     
     // Update b_ss: b <- b + y_ss * x
     for(int i = 0; i < DIM; i++) {
         sampler->b_ss[i] += actual_speed * x[i];
-        printf("b_ss[%d]: %.6f\n", i, sampler->b_ss[i]);
+        //printf("b_ss[%d]: %.6f\n", i, sampler->b_ss[i]);
     }
 }
 

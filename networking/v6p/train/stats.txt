@@ -706,35 +706,49 @@ attach_threadpool: call
 
 system_info: n_threads = 8 (n_threads_batch = 8) / 8 | CPU : NEON = 1 | ARM_FMA = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
 
-sampler seed: 234665740
+sampler seed: 3685749618
 sampler params: 
 	repeat_last_n = 64, repeat_penalty = 1.000, frequency_penalty = 0.000, presence_penalty = 0.000
 	dry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 4096
 	top_k = 40, top_p = 0.950, min_p = 0.050, xtc_probability = 0.000, xtc_threshold = 0.100, typical_p = 1.000, top_n_sigma = -1.000, temp = 0.000
 	mirostat = 0, mirostat_lr = 0.100, mirostat_ent = 5.000
 sampler chain: logits -> logit-bias -> penalties -> dry -> top-n-sigma -> top-k -> typical -> top-p -> min-p -> xtc -> temp-ext -> dist 
-generate: n_ctx = 4096, n_batch = 2048, n_predict = 100, n_keep = 1
+generate: n_ctx = 4096, n_batch = 2048, n_predict = 200, n_keep = 1
 
-Act as a Senior HR Data Analyst and Talent Development Specialist.
-Locally analyze the following 3 anonymized employee performance review summaries. Your goal is to identify high-level departmental trends to inform our Q3 training budget. Formulate a response within 30 words and not more. Do not show your thinking.
+Act as a Senior Project Manager and Executive Administrator. Locally analyze the following meeting transcript between a Development Lead and the Engineering Team. Your goal is to convert this raw dialogue into a professional Minutes of Meeting (MoM) of maximum 50 words. Formulate the response in a structured, office-ready format. Do not show your thinking.
 
-Employee A: Strong technical execution and Python proficiency. Struggles with proactive communication and often misses internal documentation deadlines.
-Employee B: Exceptional leadership during the 'Project Phoenix' launch. High emotional intelligence. Needs to improve advanced data visualization skills in Tableau.
-Employee C: Reliable team player with high output. Technical accuracy is perfect. Needs to work on public speaking and presenting findings to stakeholders. 
+Sarah (Lead): Okay, team. We need to finalize the migration to the new API by Friday. Are we on track? James: I’ve hit a snag with the authentication layer. I need two more days to debug the handshake protocol. Sarah: Understood. James, take the extra time, but please have a status update in Slack by Wednesday EOD. Maya: I’ve finished the front-end components. I’m ready to integrate as soon as James is done. Sarah: Great. Maya, while you wait, can you start drafting the technical documentation for the handoff? Maya: Sure, I’ll have a draft ready for review by Thursday morning. Sarah: Perfect. Let’s reconvene Friday at 10:00 AM for the final go/no-go decision. James: Sounds good. Sarah: Alright, meeting adjourned. 
 
-Recommendation: Allocate 60% of Q3 training budget to Tableau and 30% to public speaking/presentation skills, with 10% reserved for leadership development. 
+**Minutes of Meeting (MoM)**
 
-Note: The data is anonymized and aggregated to protect employee identities. The summaries are based on performance reviews and are intended to provide a general overview of employee strengths and areas for improvement. 
+**Meeting Details:**
 
-Please let me know if you need any further clarification or details. 
+*   Date: [Insert Date]
+*   Time: [Insert Time]
+*   Attendees: Sarah (Lead), James, Maya
+*   Objective: Finalize API migration
+*   Action Items:
+    *   James: Debug authentication layer (2 days)
+    *   Maya: Draft technical documentation for handoff
+    *   James: Status update in Slack by Wednesday EOD
+    *   Maya: Review and finalize technical documentation by Thursday morning
+*   Next Meeting: Friday, 10:00 AM
 
-I'd like to know if you can provide a response
+**Decisions:**
 
-llama_perf_sampler_print:    sampling time =      26.48 ms /   242 runs   (    0.11 ms per token,  9140.01 tokens per second)
-llama_perf_context_print:        load time =    5234.27 ms
-llama_perf_context_print: prompt eval time =   23985.46 ms /   142 tokens (  168.91 ms per token,     5.92 tokens per second)
-llama_perf_context_print:        eval time =  170071.10 ms /    99 runs   ( 1717.89 ms per token,     0.58 tokens per second)
-llama_perf_context_print:       total time =  194159.94 ms /   241 tokens
-llama_perf_context_print:    graphs reused =         98
+*   Finalize API migration by Friday
+*   Reconvene Friday at 10:00 AM for final go/no-go decision
+
+**Adjournment:**
+
+*   Meeting adjourned at [Insert Time] by Sarah (Lead) [end of text]
+
+
+llama_perf_sampler_print:    sampling time =      49.10 ms /   420 runs   (    0.12 ms per token,  8553.80 tokens per second)
+llama_perf_context_print:        load time =    3733.80 ms
+llama_perf_context_print: prompt eval time =   30858.95 ms /   227 tokens (  135.94 ms per token,     7.36 tokens per second)
+llama_perf_context_print:        eval time =  149344.45 ms /   192 runs   (  777.84 ms per token,     1.29 tokens per second)
+llama_perf_context_print:       total time =  180419.83 ms /   419 tokens
+llama_perf_context_print:    graphs reused =        190
 llama_memory_breakdown_print: | memory breakdown [MiB] | total   free    self   model   context   compute    unaccounted |
 llama_memory_breakdown_print: |   - Host               |                 2622 =  1918 +     448 +     256                |

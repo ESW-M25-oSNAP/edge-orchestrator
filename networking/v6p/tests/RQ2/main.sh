@@ -70,7 +70,7 @@ fi
 TOTAL_DEVICES=$(adb devices | awk 'NR>1 && $2=="device" {count++} END {print count}')
 echo "Detected $TOTAL_DEVICES devices in the mesh."
 
-LOG_FILE="${REPO_ROOT}/tests/RQ2/rq2_main.csv"
+LOG_FILE="${REPO_ROOT}/tests/RQ2/rq2_2_main.csv"
 
 # Construct dynamic header: timestamp,prompt,...,test_case,dev0_cpu,dev0_ram,dev1_cpu,dev1_ram...
 HEADER="timestamp,prompt_number,winner_device,winner_latency_score,execution_time,test_case"
