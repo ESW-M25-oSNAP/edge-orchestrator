@@ -706,7 +706,7 @@ attach_threadpool: call
 
 system_info: n_threads = 8 (n_threads_batch = 8) / 8 | CPU : NEON = 1 | ARM_FMA = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
 
-sampler seed: 3685749618
+sampler seed: 535398397
 sampler params: 
 	repeat_last_n = 64, repeat_penalty = 1.000, frequency_penalty = 0.000, presence_penalty = 0.000
 	dry_multiplier = 0.000, dry_base = 1.750, dry_allowed_length = 2, dry_penalty_last_n = 4096
@@ -744,11 +744,11 @@ Sarah (Lead): Okay, team. We need to finalize the migration to the new API by Fr
 *   Meeting adjourned at [Insert Time] by Sarah (Lead) [end of text]
 
 
-llama_perf_sampler_print:    sampling time =      49.10 ms /   420 runs   (    0.12 ms per token,  8553.80 tokens per second)
-llama_perf_context_print:        load time =    3733.80 ms
-llama_perf_context_print: prompt eval time =   30858.95 ms /   227 tokens (  135.94 ms per token,     7.36 tokens per second)
-llama_perf_context_print:        eval time =  149344.45 ms /   192 runs   (  777.84 ms per token,     1.29 tokens per second)
-llama_perf_context_print:       total time =  180419.83 ms /   419 tokens
+llama_perf_sampler_print:    sampling time =      46.74 ms /   420 runs   (    0.11 ms per token,  8985.49 tokens per second)
+llama_perf_context_print:        load time =     933.94 ms
+llama_perf_context_print: prompt eval time =   22144.63 ms /   227 tokens (   97.55 ms per token,    10.25 tokens per second)
+llama_perf_context_print:        eval time =   74682.71 ms /   192 runs   (  388.97 ms per token,     2.57 tokens per second)
+llama_perf_context_print:       total time =   96982.86 ms /   419 tokens
 llama_perf_context_print:    graphs reused =        190
 llama_memory_breakdown_print: | memory breakdown [MiB] | total   free    self   model   context   compute    unaccounted |
 llama_memory_breakdown_print: |   - Host               |                 2622 =  1918 +     448 +     256                |
