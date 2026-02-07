@@ -457,7 +457,26 @@ BidListener::~BidListener() { stop(); }
 void BidListener::start() { running_ = true; listener_thread_ = std::thread(&BidListener::listener_loop, this); exec_listener_thread_ = std::thread(&BidListener::exec_listener_loop, this); Logger::log(Logger::INFO, config_.device_name, "Bid listener started on port 5001"); Logger::log(Logger::INFO, config_.device_name, "Exec listener started on port 5004"); }
 void BidListener::stop() { running_ = false; if (listener_thread_.joinable()) listener_thread_.join(); if (exec_listener_thread_.joinable()) exec_listener_thread_.join(); Logger::log(Logger::INFO, config_.device_name, "Bid listener stopped"); }
 void BidListener::listener_loop() { Socket server_sock; if (!server_sock.create() || !server_sock.bind(5001) || !server_sock.listen(5)) { Logger::log(Logger::ERROR, config_.device_name, "Failed to start bid listener"); return; } while (running_) { Socket client_sock; if (server_sock.accept(client_sock)) { std::string data; if (client_sock.receive(data, 3)) { if (data.find("BID_REQUEST") != std::string::npos) { BidRequest request = BidRequest::parse(data); handle_bid_request(request); } } client_sock.close(); } std::this_thread::sleep_for(std::chrono::milliseconds(50)); } }
-void BidListener::exec_listener_loop() { Socket server_sock; if (!server_sock.create() || !server_sock.bind(5004) || !server_sock.listen(5)) { Logger::log(Logger::ERROR, config_.device_name, "Failed to start exec listener"); return; } while (running_) { Socket client_sock; if (server_sock.accept(client_sock)) { std::string data; if (client_sock.receive(data, 3)) { if (data.find("PROMPT_EXEC") != std::string::npos) { handle_exec_request(data); } } client_sock.close(); } std::this_thread::sleep_for(std::chrono::milliseconds(50)); } }
+
+void BidListener::exec_listener_loop() {
+    Socket server_sock;
+    if (!server_sock.create() || !server_sock.bind(5004) || !server_sock.listen(5)) {
+        return;
+    }
+    while (running_) {
+        Socket client_sock;
+        if (server_sock.accept(client_sock)) {
+            std::string data;
+            if (client_sock.receive(data, 3)) {
+                if (data.find("PROMPT_EXEC") != std::string::npos) {
+                    // Pass the socket to the handler
+                    handle_exec_request(data, client_sock);
+                }
+            }
+            client_sock.close();
+        }
+    }
+}
 
 void BidListener::handle_bid_request(const BidRequest& request) {
     Logger::log(Logger::INFO, config_.device_name, "Received bid request from " + request.from_device);
@@ -511,15 +530,34 @@ void BidListener::handle_bid_request(const BidRequest& request) {
     else { Logger::log(Logger::ERROR, config_.device_name, "Failed to send bid"); }
 }
 
-void BidListener::handle_exec_request(const std::string& request) {
+// In mesh_network.cpp, update the signature and logic
+void BidListener::handle_exec_request(const std::string& request, Socket& client_sock) {
     size_t pos;
     std::string mode, prompt;
-    if ((pos = request.find("mode:")) != std::string::npos) { size_t end = request.find("|", pos); mode = request.substr(pos + 5, end - pos - 5); }
-    if ((pos = request.find("prompt:")) != std::string::npos) { prompt = request.substr(pos + 7); }
-    Logger::log(Logger::INFO, config_.device_name, "Executing prompt in " + mode + " mode");
+    if ((pos = request.find("mode:")) != std::string::npos) { 
+        size_t end = request.find("|", pos); 
+        mode = request.substr(pos + 5, end - pos - 5); 
+    }
+    if ((pos = request.find("prompt:")) != std::string::npos) { 
+        prompt = request.substr(pos + 7); 
+    }
     
-    if (mode == "NPU") { std::thread(&BidListener::execute_npu_prompt, this, prompt).detach(); }
-    else if (mode == "CPU") { std::thread(&BidListener::execute_cpu_prompt, this, prompt).detach(); }
+    std::cout << "\n\033[1;36m⚙ Execution started on " << config_.device_name << " (REMOTE VALIDATION)\033[0m\n";
+    std::cout.flush();
+
+    Logger::log(Logger::INFO, config_.device_name, "Executing prompt in " + mode + " mode (Validation Mode)");
+
+    // REMOVE .detach() and execute synchronously
+    if (mode == "NPU") { 
+        execute_npu_prompt(prompt); 
+    }
+    else if (mode == "CPU") { 
+        execute_cpu_prompt(prompt); 
+    }
+
+    // Send the completion signal before the socket is closed
+    client_sock.send("EXEC_COMPLETE");
+    Logger::log(Logger::INFO, config_.device_name, "Execution finished, sent EXEC_COMPLETE");
 }
 
 bool BidListener::send_bid_response(const std::string& orchestrator_ip, const BidResponse& response) {
@@ -718,6 +756,52 @@ Orchestrator::Orchestrator(const DeviceConfig& config,
                            thompsonUCBSolver& solver)
     : config_(config), metrics_(metrics), solver_(solver) {}
 
+std::string Orchestrator::get_ip_from_peer_name(const std::string& name) {
+    for (const auto& peer : config_.peers) {
+        if (peer.name == name) {
+            return peer.ip;
+        }
+    }
+    // Fallback for self-referential bids
+    if (name == config_.device_name) return "127.0.0.1";
+    return "";
+}
+
+bool Orchestrator::execute_remote_validation(const BidResponse& bid, const std::string& prompt, float& latency) {
+    std::string target_ip = get_ip_from_peer_name(bid.device_name);
+    if (target_ip.empty()) return false;
+
+    auto start_time = std::chrono::steady_clock::now();
+    
+    Socket sock;
+    if (!sock.create()) return false;
+
+    // Connect to exec port
+    if (!sock.connect(target_ip, 5004, 5)) {
+        Logger::log(Logger::ERROR, config_.device_name, "Validation failed: Connection timeout to " + bid.device_name);
+        return false;
+    }
+
+    std::ostringstream msg;
+    msg << "PROMPT_EXEC|from:" << config_.device_name << "|mode:CPU|prompt:" << prompt;
+    
+    if (!sock.send(msg.str())) return false;
+
+    // WAIT for the completion signal from the remote node
+    std::string response;
+    // High timeout (300s) to allow for full LLM generation
+    if (sock.receive(response, 300)) {
+        if (response.find("EXEC_COMPLETE") != std::string::npos) {
+            auto end_time = std::chrono::steady_clock::now();
+            latency = std::chrono::duration<float>(end_time - start_time).count();
+            return true;
+        }
+    }
+
+    Logger::log(Logger::ERROR, config_.device_name, "Validation timed out or failed for " + bid.device_name);
+    return false;
+}
+
 bool Orchestrator::run(const std::string& prompt, int prompt_length) {
     bids_.clear();
 
@@ -792,6 +876,29 @@ bool Orchestrator::run(const std::string& prompt, int prompt_length) {
     // Add small delay to allow device to cool after scoring
     Logger::log(Logger::INFO, config_.device_name, "Allowing device to cool before execution (2s)...");
     std::this_thread::sleep_for(std::chrono::seconds(2));
+
+    Logger::log(Logger::INFO, config_.device_name, "=== STARTING MULTI-NODE VALIDATION ===");
+
+    for (const auto& bid : bids_) {
+        float current_latency = 0;
+        std::string result_text;
+        bool exec_success = false;
+
+        if (bid.device_name == config_.device_name) {
+            // Measure local CPU execution time
+            exec_success = execute_on_cpu(prompt, current_latency, result_text);
+        } else {
+            // Measure remote CPU execution time (waits for EXEC_COMPLETE)
+            exec_success = execute_remote_validation(bid, prompt, current_latency);
+        }
+
+        if (exec_success) {
+            std::cout << "\n[VALIDATION_RESULT] Node: " << bid.device_name 
+                    << "\n  Predicted Score (sampled): " << std::fixed << std::setprecision(3) << bid.score << "s"
+                    << "\n  Actual Full Latency:     " << current_latency << "s"
+                    << "\n  Error Margin:            " << std::abs(current_latency - bid.score) << "s\n";
+        }
+    }
     
     // 5. Execution Logic
     if (winner.has_npu && winner.free_npu) {
@@ -1098,9 +1205,9 @@ bool Orchestrator::execute_on_cpu(const std::string& prompt, float& latency, std
     int flags = fcntl(pipefd[0], F_GETFL, 0);
     fcntl(pipefd[0], F_SETFL, flags | O_NONBLOCK);
 
-    std::cout << "\n\033[1;36m⚙ Execution started\033[0m\n";
+    std::cout << "\n\033[1;36m⚙ Execution started on " << config_.device_name << "\033[0m\n";
     std::cout << "\033[36mLoading model";
-    std::cout << std::flush;
+    std::cout << std::flush;    
 
     std::vector<std::string> all_lines;
     char buffer[1024];

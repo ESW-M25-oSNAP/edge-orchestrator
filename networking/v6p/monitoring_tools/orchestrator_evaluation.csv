@@ -1,0 +1,4 @@
+timestamp,ram_d1,ram_d2,ram_d3,cpu_d1,cpu_d2,cpu_d3,prompt_num,predicted_winner,actual_winner,is_correct,score_d1,score_d2,score_d3,actual_d1,actual_d2,actual_d3
+00:46:14,55,26,12,55,26,47,1,,Device2,NO,,,,7.987,5.077,
+00:46:32,55,26,12,55,26,47,2,,Device1,NO,,,,4.56,5.008,
+01:14:23,30,61,42,30,46,12,1,Device2,Device2,YES,,,,,31.531,

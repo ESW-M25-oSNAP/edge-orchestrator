@@ -167,7 +167,7 @@ private:
     void listener_loop();
     void exec_listener_loop();
     void handle_bid_request(const BidRequest& request);
-    void handle_exec_request(const std::string& request);
+    void handle_exec_request(const std::string& request, Socket& client_sock);
     bool send_bid_response(const std::string& orchestrator_ip, const BidResponse& response);
     
     void execute_npu_prompt(const std::string& prompt);
@@ -205,6 +205,9 @@ private:
     MetricsCollector& metrics_;
     thompsonUCBSolver& solver_;
     std::vector<BidResponse> bids_;
+    std::string get_ip_from_peer_name(const std::string& name);
+
+    bool execute_remote_validation(const BidResponse& bid, const std::string& prompt, float& latency);
 
     // Matches CPP implementation signature
     bool try_self_npu_execution(const std::string& prompt);
