@@ -11,9 +11,9 @@ import sys
 import time
 import random
 
-
-DEVICE_ID = "RZCT90P1WAK"
-OUTPUT_FILE = "dataset-8.csv"
+# Constants
+DEVICE_ID = "9688d142"
+OUTPUT_FILE = "dataset-10.csv"
 
 def parse_llama_perf_from_file(device: str,
                               remote_path="/data/local/tmp/cppllama-bundle/llama.cpp/stats.txt",
@@ -93,6 +93,68 @@ def get_ram_available_kb(device):
         return -1
     except:
         return -1
+
+def get_actual_cpu_usage(device):
+    """Get actual CPU usage percentage from the Android device."""
+    try:
+        # Read /proc/stat twice with a small delay to calculate CPU usage
+        result1 = subprocess.run(
+            f'adb -s {device} shell "cat /proc/stat | grep \\"^cpu \\""',
+            shell=True, capture_output=True, text=True, timeout=5
+        )
+        time.sleep(0.5)  # Wait 500ms
+        result2 = subprocess.run(
+            f'adb -s {device} shell "cat /proc/stat | grep \\"^cpu \\""',
+            shell=True, capture_output=True, text=True, timeout=5
+        )
+        
+        if result1.returncode == 0 and result2.returncode == 0:
+            # Parse /proc/stat output: cpu user nice system idle iowait irq softirq...
+            values1 = [int(x) for x in result1.stdout.split()[1:8]]
+            values2 = [int(x) for x in result2.stdout.split()[1:8]]
+            
+            # Calculate delta
+            idle1 = values1[3] + values1[4]  # idle + iowait
+            idle2 = values2[3] + values2[4]
+            
+            total1 = sum(values1)
+            total2 = sum(values2)
+            
+            idle_delta = idle2 - idle1
+            total_delta = total2 - total1
+            
+            if total_delta > 0:
+                cpu_usage = 100.0 * (1.0 - idle_delta / total_delta)
+                return round(cpu_usage, 1)
+        
+        return -1.0
+    except Exception as e:
+        print(f"Error getting CPU usage: {e}")
+        return -1.0
+
+def get_actual_ram_usage(device):
+    """Get actual RAM usage percentage from the Android device."""
+    try:
+        result = subprocess.run(
+            f'adb -s {device} shell "cat /proc/meminfo"',
+            shell=True, capture_output=True, text=True, timeout=5
+        )
+        
+        if result.returncode == 0:
+            mem_total_match = re.search(r'MemTotal:\s+(\d+)\s+kB', result.stdout)
+            mem_available_match = re.search(r'MemAvailable:\s+(\d+)\s+kB', result.stdout)
+            
+            if mem_total_match and mem_available_match:
+                mem_total = int(mem_total_match.group(1))
+                mem_available = int(mem_available_match.group(1))
+                mem_used = mem_total - mem_available
+                ram_usage_pct = 100.0 * (mem_used / mem_total)
+                return round(ram_usage_pct, 1)
+        
+        return -1.0
+    except Exception as e:
+        print(f"Error getting RAM usage: {e}")
+        return -1.0
 
 def run_slm_and_time(device, prompt):
     """Run SLM on device using the working command format and measure timing."""
@@ -207,7 +269,8 @@ def main():
     try:
         with open(OUTPUT_FILE, 'w', newline='', encoding='utf-8') as f:
             writer = csv.writer(f)
-            writer.writerow(['cpu_load', 'ram_load', 'ram_kb', 'tokens', 'prompt_length', 'ttft_sec', 'stream_speed_tps'])
+            writer.writerow(['cpu_load_target', 'ram_load_target', 'cpu_load_actual', 'ram_load_actual', 
+                           'ram_kb', 'tokens', 'prompt_length', 'ttft_sec', 'stream_speed_tps'])
         print(f"Initialized CSV file: {OUTPUT_FILE}")
     except Exception as e:
         print(f"Error creating CSV file: {e}")
@@ -276,7 +339,11 @@ def main():
                 # Collect metrics
                 print("Collecting device metrics...")
                 ram_kb = get_ram_available_kb(DEVICE_ID)
+                cpu_actual = get_actual_cpu_usage(DEVICE_ID)
+                ram_actual = get_actual_ram_usage(DEVICE_ID)
 
+                print(f"Target Load: CPU={n1}%, RAM={n2}%")
+                print(f"Actual Load: CPU={cpu_actual}%, RAM={ram_actual}%")
                 print(f"RAM Available: {ram_kb:,} KB")
                 print(f"Prompt Length: {len(prompt)} chars")
 
@@ -287,8 +354,9 @@ def main():
                 # Log results
                 with open(OUTPUT_FILE, 'a', newline='', encoding='utf-8') as f:
                     writer = csv.writer(f)
-                    writer.writerow([n1, n2, ram_kb, toks, len(prompt), ttft, speed])
-                print(f"Logged: CPU={n1}, RAM={n2}, Tokens={toks}, TTFT={ttft:.2f}, Speed={speed:.2f}")
+                    writer.writerow([n1, n2, cpu_actual, ram_actual, ram_kb, toks, len(prompt), ttft, speed])
+                print(f"Logged: CPU_target={n1}, CPU_actual={cpu_actual}, RAM_target={n2}, RAM_actual={ram_actual}")
+                print(f"        Tokens={toks}, TTFT={ttft:.2f}, Speed={speed:.2f}")
 
         finally:
             # Stop background load before next n2 iteration
