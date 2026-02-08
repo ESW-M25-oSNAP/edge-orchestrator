@@ -1,0 +1,14 @@
+iteration,cpu_load_target,ram_load_target,cpu_load_actual,ram_load_actual,prompt_number,max_tokens,prompt_length,prompt_preview,predicted_score,actual_ttft,actual_tps,tokens,calculated_latency,actual_latency,calc_minus_pred,actual_minus_calc,actual_minus_pred,cpu_norm,ram_norm,prompt_norm,feedback_success
+1,25,15,4.49,78.42,1,100,791,Act as a Senior HR Data Analyst and Talent Develop,55.044,20.883,2.16,241,132.546,114.930,77.502,-17.616,59.886,25.0000,78.4178,791.0000,Yes
+2,25,15,4.72,72.05,2,150,527,Act as a Senior HR Compensation & Benefits Consult,45.612,21.255,0.86,269,334.288,315.424,288.676,-18.864,269.812,25.0000,72.0485,527.0000,Yes
+3,25,15,5.28,71.57,3,200,1027,Act as a Senior Project Manager and Executive Admi,73.187,31.417,1.75,419,270.404,240.755,197.217,-29.648,167.568,25.0000,71.5699,1027.0000,Yes
+4,15,25,5.72,54.95,1,100,791,Act as a Senior HR Data Analyst and Talent Develop,52.306,9.751,8.76,241,37.264,28.583,-15.042,-8.681,-23.723,15.0000,54.9506,791.0000,Yes
+5,15,25,5.77,55.15,2,150,527,Act as a Senior HR Compensation & Benefits Consult,42.596,11.341,5.01,269,65.068,55.031,22.472,-10.038,12.434,15.0000,55.1531,527.0000,Yes
+6,15,25,5.88,57.63,3,200,1027,Act as a Senior Project Manager and Executive Admi,70.249,20.142,4.57,419,111.890,93.163,41.641,-18.727,22.914,15.0000,57.6252,1027.0000,Yes
+7,45,35,6.08,65.27,1,100,791,Act as a Senior HR Data Analyst and Talent Develop,57.816,15.841,3.32,241,88.334,74.175,30.518,-14.159,16.359,45.0000,65.2677,791.0000,Yes
+8,45,35,6.22,65.38,2,150,527,Act as a Senior HR Compensation & Benefits Consult,50.885,19.225,2.52,269,125.797,108.194,74.912,-17.603,57.309,45.0000,65.3812,527.0000,Yes
+9,45,35,6.43,65.37,3,200,1027,Act as a Senior Project Manager and Executive Admi,76.853,27.247,4.68,419,116.865,91.257,40.012,-25.608,14.404,45.0000,65.3681,1027.0000,Yes
+10,55,25,6.63,54.99,1,100,791,Act as a Senior HR Data Analyst and Talent Develop,59.844,21.052,2.64,241,112.361,93.196,52.517,-19.165,33.351,55.0000,54.9858,791.0000,Yes
+11,55,25,6.81,55.23,2,150,527,Act as a Senior HR Compensation & Benefits Consult,53.659,17.189,2.57,269,121.852,106.457,68.192,-15.394,52.798,55.0000,55.2319,527.0000,Yes
+12,55,25,7.01,55.33,3,200,1027,Act as a Senior Project Manager and Executive Admi,78.477,26.320,2.76,419,177.911,153.195,99.433,-24.716,74.717,55.0000,55.3338,1027.0000,Yes
+13,65,55,7.32,83.82,1,100,791,Act as a Senior HR Data Analyst and Talent Develop,61.837,24.963,1.90,241,151.743,132.870,89.905,-18.872,71.033,65.0000,83.8244,791.0000,Yes
