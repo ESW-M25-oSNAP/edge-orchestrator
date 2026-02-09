@@ -16,10 +16,7 @@
 struct PeerInfo {
     std::string name;
     std::string ip;
-    int bid_port;           // Port for bid requests (default 5001)
-    int response_port;      // Port for bid responses (default 5002)
-    int feedback_port;      // Port for feedback (default 5003)
-    int exec_port;          // Port for execution (default 5004)
+    int port;
 };
 
 class DeviceConfig {
@@ -27,12 +24,7 @@ public:
     std::string device_name;
     bool has_npu;
     std::vector<PeerInfo> peers;
-    
-    // Listening ports for this device
-    int bid_listen_port;        // Port to listen for bid requests (default 5001)
-    int response_listen_port;   // Port to listen for bid responses (default 5002)
-    int feedback_listen_port;   // Port to listen for feedback (default 5003)
-    int exec_listen_port;       // Port to listen for execution requests (default 5004)
+    int listen_port;
     
     bool load_from_file(const std::string& filepath);
 };
@@ -176,7 +168,7 @@ private:
     void exec_listener_loop();
     void handle_bid_request(const BidRequest& request);
     void handle_exec_request(const std::string& request, Socket& client_sock);
-    bool send_bid_response(const std::string& orchestrator_ip, int port, const BidResponse& response);
+    bool send_bid_response(const std::string& orchestrator_ip, const BidResponse& response);
     
     void execute_npu_prompt(const std::string& prompt);
     void execute_cpu_prompt(const std::string& prompt);
@@ -214,7 +206,6 @@ private:
     thompsonUCBSolver& solver_;
     std::vector<BidResponse> bids_;
     std::string get_ip_from_peer_name(const std::string& name);
-    static int next_device_index;
 
     bool execute_remote_validation(const BidResponse& bid, const std::string& prompt, float& latency);
 
