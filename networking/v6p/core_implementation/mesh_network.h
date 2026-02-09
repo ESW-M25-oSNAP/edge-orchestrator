@@ -214,6 +214,7 @@ private:
     thompsonUCBSolver& solver_;
     std::vector<BidResponse> bids_;
     std::string get_ip_from_peer_name(const std::string& name);
+    static int next_device_index;
 
     bool execute_remote_validation(const BidResponse& bid, const std::string& prompt, float& latency);
 
