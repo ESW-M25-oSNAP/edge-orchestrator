@@ -1,3 +1,21 @@
-What is 2+2=?
-What is 1+2=?
-What is 1+1=?
+Act as a Senior HR Data Analyst and Talent Development Specialist.
+Locally analyze the following 3 anonymized employee performance review summaries. Your goal is to identify high-level departmental trends to inform our Q3 training budget. Formulate a response within 30 words and not more. Do not show your thinking.
+
+Employee A: Strong technical execution and Python proficiency. Struggles with proactive communication and often misses internal documentation deadlines.
+Employee B: Exceptional leadership during the 'Project Phoenix' launch. High emotional intelligence. Needs to improve advanced data visualization skills in Tableau.
+Employee C: Reliable team player with high output. Technical accuracy is perfect. Needs to work on public speaking and presenting findings to stakeholders.
+
+ENDOFPROMPT
+Act as a Senior HR Compensation & Benefits Consultant. Locally analyze the following 4 anonymized salary records against a total departmental quarterly budget of $450,000. Identify if the current payroll is within budget and state the remaining variance. Formulate a response within 30 words. Do not show your thinking.
+
+Employee ID #881: Senior Systems Architect — $145,000
+Employee ID #882: Lead Data Scientist — $135,000
+Employee ID #883: Product Operations Manager — $95,000
+Employee ID #884: Junior UX Researcher — $68,000
+
+ENDOFPROMPT
+Act as a Senior Project Manager and Executive Administrator. Locally analyze the following meeting transcript between a Development Lead and the Engineering Team. Your goal is to convert this raw dialogue into a professional Minutes of Meeting (MoM) of maximum 50 words. Formulate the response in a structured, office-ready format. Do not show your thinking.
+
+Sarah (Lead): Okay, team. We need to finalize the migration to the new API by Friday. Are we on track? James: I’ve hit a snag with the authentication layer. I need two more days to debug the handshake protocol. Sarah: Understood. James, take the extra time, but please have a status update in Slack by Wednesday EOD. Maya: I’ve finished the front-end components. I’m ready to integrate as soon as James is done. Sarah: Great. Maya, while you wait, can you start drafting the technical documentation for the handoff? Maya: Sure, I’ll have a draft ready for review by Thursday morning. Sarah: Perfect. Let’s reconvene Friday at 10:00 AM for the final go/no-go decision.
+
+ENDOFPROMPT
