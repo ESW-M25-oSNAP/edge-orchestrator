@@ -16,7 +16,10 @@
 struct PeerInfo {
     std::string name;
     std::string ip;
-    int port;
+    int bid_port;           // Port for bid requests (default 5001)
+    int response_port;      // Port for bid responses (default 5002)
+    int feedback_port;      // Port for feedback (default 5003)
+    int exec_port;          // Port for execution (default 5004)
 };
 
 class DeviceConfig {
@@ -24,7 +27,12 @@ public:
     std::string device_name;
     bool has_npu;
     std::vector<PeerInfo> peers;
-    int listen_port;
+    
+    // Listening ports for this device
+    int bid_listen_port;        // Port to listen for bid requests (default 5001)
+    int response_listen_port;   // Port to listen for bid responses (default 5002)
+    int feedback_listen_port;   // Port to listen for feedback (default 5003)
+    int exec_listen_port;       // Port to listen for execution requests (default 5004)
     
     bool load_from_file(const std::string& filepath);
 };
@@ -168,7 +176,7 @@ private:
     void exec_listener_loop();
     void handle_bid_request(const BidRequest& request);
     void handle_exec_request(const std::string& request, Socket& client_sock);
-    bool send_bid_response(const std::string& orchestrator_ip, const BidResponse& response);
+    bool send_bid_response(const std::string& orchestrator_ip, int port, const BidResponse& response);
     
     void execute_npu_prompt(const std::string& prompt);
     void execute_cpu_prompt(const std::string& prompt);

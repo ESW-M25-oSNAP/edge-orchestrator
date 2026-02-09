@@ -1,0 +1,26 @@
+{
+  "device_name": "device1",
+  "has_npu": true,
+  "bid_listen_port": 6001,
+  "response_listen_port": 6002,
+  "feedback_listen_port": 6003,
+  "exec_listen_port": 6004,
+  "peers": [
+    {
+      "name": "device2",
+      "ip": "192.168.1.102",
+      "bid_port": 7001,
+      "response_port": 7002,
+      "feedback_port": 7003,
+      "exec_port": 7004
+    },
+    {
+      "name": "device3",
+      "ip": "192.168.1.103",
+      "bid_port": 8001,
+      "response_port": 8002,
+      "feedback_port": 8003,
+      "exec_port": 8004
+    }
+  ]
+}

@@ -42,6 +42,28 @@ namespace json {
         return json.find("true", pos) != std::string::npos && 
                json.find("true", pos) < json.find(",", pos);
     }
+    
+    int get_int(const std::string& json, const std::string& key, int default_val = 0) {
+        size_t pos = json.find("\"" + key + "\"");
+        if (pos == std::string::npos) return default_val;
+        pos = json.find(":", pos);
+        if (pos == std::string::npos) return default_val;
+        
+        // Skip whitespace
+        while (pos < json.length() && (json[pos] == ':' || json[pos] == ' ' || json[pos] == '\t')) pos++;
+        
+        size_t end = pos;
+        while (end < json.length() && json[end] >= '0' && json[end] <= '9') end++;
+        
+        if (end > pos) {
+            try {
+                return std::stoi(json.substr(pos, end - pos));
+            } catch (...) {
+                return default_val;
+            }
+        }
+        return default_val;
+    }
 }
 
 // ============================================================================
@@ -61,7 +83,12 @@ bool DeviceConfig::load_from_file(const std::string& filepath) {
     
     device_name = json::get_string(json_str, "device_name");
     has_npu = json::get_bool(json_str, "has_npu");
-    listen_port = 5000;
+    
+    // Load listening ports for this device (with defaults)
+    bid_listen_port = json::get_int(json_str, "bid_listen_port", 5001);
+    response_listen_port = json::get_int(json_str, "response_listen_port", 5002);
+    feedback_listen_port = json::get_int(json_str, "feedback_listen_port", 5003);
+    exec_listen_port = json::get_int(json_str, "exec_listen_port", 5004);
     
     size_t peers_pos = json_str.find("\"peers\"");
     if (peers_pos != std::string::npos) {
@@ -77,7 +104,12 @@ bool DeviceConfig::load_from_file(const std::string& filepath) {
             PeerInfo peer;
             peer.name = json::get_string(peer_obj, "name");
             peer.ip = json::get_string(peer_obj, "ip");
-            peer.port = 5000;
+            
+            // Load peer ports (with defaults)
+            peer.bid_port = json::get_int(peer_obj, "bid_port", 5001);
+            peer.response_port = json::get_int(peer_obj, "response_port", 5002);
+            peer.feedback_port = json::get_int(peer_obj, "feedback_port", 5003);
+            peer.exec_port = json::get_int(peer_obj, "exec_port", 5004);
             
             if (!peer.name.empty() && !peer.ip.empty()) {
                 peers.push_back(peer);
@@ -454,15 +486,17 @@ void Logger::set_log_file(const std::string& filepath) { log_file_ = filepath; }
 
 BidListener::BidListener(const DeviceConfig& config, MetricsCollector& metrics, thompsonUCBSolver& solver) : config_(config), metrics_(metrics), solver_(solver), running_(false) {}
 BidListener::~BidListener() { stop(); }
-void BidListener::start() { running_ = true; listener_thread_ = std::thread(&BidListener::listener_loop, this); exec_listener_thread_ = std::thread(&BidListener::exec_listener_loop, this); Logger::log(Logger::INFO, config_.device_name, "Bid listener started on port 5001"); Logger::log(Logger::INFO, config_.device_name, "Exec listener started on port 5004"); }
+void BidListener::start() { running_ = true; listener_thread_ = std::thread(&BidListener::listener_loop, this); exec_listener_thread_ = std::thread(&BidListener::exec_listener_loop, this); Logger::log(Logger::INFO, config_.device_name, "Bid listener started on port " + std::to_string(config_.bid_listen_port)); Logger::log(Logger::INFO, config_.device_name, "Exec listener started on port " + std::to_string(config_.exec_listen_port)); }
 void BidListener::stop() { running_ = false; if (listener_thread_.joinable()) listener_thread_.join(); if (exec_listener_thread_.joinable()) exec_listener_thread_.join(); Logger::log(Logger::INFO, config_.device_name, "Bid listener stopped"); }
-void BidListener::listener_loop() { Socket server_sock; if (!server_sock.create() || !server_sock.bind(5001) || !server_sock.listen(5)) { Logger::log(Logger::ERROR, config_.device_name, "Failed to start bid listener"); return; } while (running_) { Socket client_sock; if (server_sock.accept(client_sock)) { std::string data; if (client_sock.receive(data, 3)) { if (data.find("BID_REQUEST") != std::string::npos) { BidRequest request = BidRequest::parse(data); handle_bid_request(request); } } client_sock.close(); } std::this_thread::sleep_for(std::chrono::milliseconds(50)); } }
+void BidListener::listener_loop() { Socket server_sock; if (!server_sock.create() || !server_sock.bind(config_.bid_listen_port) || !server_sock.listen(5)) { Logger::log(Logger::ERROR, config_.device_name, "Failed to start bid listener on port " + std::to_string(config_.bid_listen_port)); return; } while (running_) { Socket client_sock; if (server_sock.accept(client_sock)) { std::string data; if (client_sock.receive(data, 3)) { if (data.find("BID_REQUEST") != std::string::npos) { BidRequest request = BidRequest::parse(data); handle_bid_request(request); } } client_sock.close(); } std::this_thread::sleep_for(std::chrono::milliseconds(50)); } }
 
 void BidListener::exec_listener_loop() {
     Socket server_sock;
-    if (!server_sock.create() || !server_sock.bind(5004) || !server_sock.listen(5)) {
+    if (!server_sock.create() || !server_sock.bind(config_.exec_listen_port) || !server_sock.listen(5)) {
+        Logger::log(Logger::ERROR, config_.device_name, "Failed to start exec listener on port " + std::to_string(config_.exec_listen_port));
         return;
     }
+    Logger::log(Logger::INFO, config_.device_name, "Exec listener successfully bound to port " + std::to_string(config_.exec_listen_port));
     while (running_) {
         Socket client_sock;
         if (server_sock.accept(client_sock)) {
@@ -521,12 +555,22 @@ void BidListener::handle_bid_request(const BidRequest& request) {
     Logger::log(Logger::INFO, config_.device_name, metrics_log.str());
     
     std::string orchestrator_ip;
-    for (const auto& peer : config_.peers) { if (peer.name == request.from_device) { orchestrator_ip = peer.ip; break; } }
-    if (orchestrator_ip.empty() && request.from_device == config_.device_name) { orchestrator_ip = "127.0.0.1"; }
+    int orchestrator_response_port = 5002; // default
+    for (const auto& peer : config_.peers) { 
+        if (peer.name == request.from_device) { 
+            orchestrator_ip = peer.ip; 
+            orchestrator_response_port = peer.response_port;
+            break; 
+        } 
+    }
+    if (orchestrator_ip.empty() && request.from_device == config_.device_name) { 
+        orchestrator_ip = "127.0.0.1"; 
+        orchestrator_response_port = config_.response_listen_port;
+    }
     
     if (orchestrator_ip.empty()) { Logger::log(Logger::WARNING, config_.device_name, "Could not find IP for orchestrator: " + request.from_device); return; }
     
-    if (send_bid_response(orchestrator_ip, response)) { Logger::log(Logger::INFO, config_.device_name, "Bid sent successfully"); }
+    if (send_bid_response(orchestrator_ip, orchestrator_response_port, response)) { Logger::log(Logger::INFO, config_.device_name, "Bid sent successfully to " + orchestrator_ip + ":" + std::to_string(orchestrator_response_port)); }
     else { Logger::log(Logger::ERROR, config_.device_name, "Failed to send bid"); }
 }
 
@@ -560,10 +604,10 @@ void BidListener::handle_exec_request(const std::string& request, Socket& client
     Logger::log(Logger::INFO, config_.device_name, "Execution finished, sent EXEC_COMPLETE");
 }
 
-bool BidListener::send_bid_response(const std::string& orchestrator_ip, const BidResponse& response) {
+bool BidListener::send_bid_response(const std::string& orchestrator_ip, int port, const BidResponse& response) {
     Socket sock;
     if (!sock.create()) return false;
-    if (!sock.connect(orchestrator_ip, 5002, 1)) return false;
+    if (!sock.connect(orchestrator_ip, port, 1)) return false;
     bool result = sock.send(response.serialize());
     sock.close();
     return result;
@@ -734,10 +778,10 @@ void BidListener::execute_cpu_prompt(const std::string& prompt) {
 // ============================================================================
 FeedbackListener::FeedbackListener(const DeviceConfig& config, thompsonUCBSolver& solver) : config_(config), solver_(solver), running_(false) {}
 FeedbackListener::~FeedbackListener() { stop(); }
-void FeedbackListener::start() { running_ = true; listener_thread_ = std::thread(&FeedbackListener::listener_loop, this); Logger::log(Logger::INFO, config_.device_name, "Feedback listener started on port 5003"); }
+void FeedbackListener::start() { running_ = true; listener_thread_ = std::thread(&FeedbackListener::listener_loop, this); Logger::log(Logger::INFO, config_.device_name, "Feedback listener started on port " + std::to_string(config_.feedback_listen_port)); }
 void FeedbackListener::stop() { running_ = false; if (listener_thread_.joinable()) listener_thread_.join(); Logger::log(Logger::INFO, config_.device_name, "Feedback listener stopped"); }
 void FeedbackListener::add_pending_bid(const PendingBid& bid) { std::lock_guard<std::mutex> lock(pending_bids_mutex_); pending_bids_[bid.bid_id] = bid; }
-void FeedbackListener::listener_loop() { Socket server_sock; if (!server_sock.create() || !server_sock.bind(5003) || !server_sock.listen(5)) return; while (running_) { Socket client_sock; if (server_sock.accept(client_sock)) { std::string data; if (client_sock.receive(data, 3)) { if (data.find("FEEDBACK") != std::string::npos) { FeedbackPacket feedback = FeedbackPacket::parse(data); handle_feedback(feedback); } } client_sock.close(); } std::this_thread::sleep_for(std::chrono::milliseconds(50)); } }
+void FeedbackListener::listener_loop() { Socket server_sock; if (!server_sock.create() || !server_sock.bind(config_.feedback_listen_port) || !server_sock.listen(5)) { Logger::log(Logger::ERROR, config_.device_name, "Failed to start feedback listener on port " + std::to_string(config_.feedback_listen_port)); return; } while (running_) { Socket client_sock; if (server_sock.accept(client_sock)) { std::string data; if (client_sock.receive(data, 3)) { if (data.find("FEEDBACK") != std::string::npos) { FeedbackPacket feedback = FeedbackPacket::parse(data); handle_feedback(feedback); } } client_sock.close(); } std::this_thread::sleep_for(std::chrono::milliseconds(50)); } }
 void FeedbackListener::handle_feedback(const FeedbackPacket& feedback) {
     Logger::log(Logger::INFO, config_.device_name, "Received feedback for bid: " + feedback.bid_id);
     PendingBid pending; bool found = false;
@@ -771,14 +815,23 @@ bool Orchestrator::execute_remote_validation(const BidResponse& bid, const std::
     std::string target_ip = get_ip_from_peer_name(bid.device_name);
     if (target_ip.empty()) return false;
 
+    // Find the peer's exec port
+    int exec_port = 5004; // default
+    for (const auto& peer : config_.peers) {
+        if (peer.name == bid.device_name) {
+            exec_port = peer.exec_port;
+            break;
+        }
+    }
+
     auto start_time = std::chrono::steady_clock::now();
     
     Socket sock;
     if (!sock.create()) return false;
 
     // Connect to exec port
-    if (!sock.connect(target_ip, 5004, 5)) {
-        Logger::log(Logger::ERROR, config_.device_name, "Validation failed: Connection timeout to " + bid.device_name);
+    if (!sock.connect(target_ip, exec_port, 5)) {
+        Logger::log(Logger::ERROR, config_.device_name, "Validation failed: Connection timeout to " + bid.device_name + " at " + target_ip + ":" + std::to_string(exec_port));
         return false;
     }
 
@@ -1030,9 +1083,9 @@ void Orchestrator::broadcast_bid_requests(const BidRequest& request) {
         threads.emplace_back([this, &request, &peer]() {
             for (int attempt = 0; attempt < 3; ++attempt) {
                 Socket sock;
-                if (sock.create() && sock.connect(peer.ip, 5001, 1)) {
+                if (sock.create() && sock.connect(peer.ip, peer.bid_port, 1)) {
                     if (sock.send(request.serialize())) {
-                        Logger::log(Logger::INFO, config_.device_name, "✓ Bid request sent to " + peer.name + " (" + peer.ip + ":5001)");
+                        Logger::log(Logger::INFO, config_.device_name, "✓ Bid request sent to " + peer.name + " (" + peer.ip + ":" + std::to_string(peer.bid_port) + ")");
                         break;
                     }
                 }
@@ -1045,12 +1098,12 @@ void Orchestrator::broadcast_bid_requests(const BidRequest& request) {
 
 bool Orchestrator::collect_bid_responses(int timeout_sec, int expected_count) {
     Socket listener;
-    if (!listener.create() || !listener.bind(5002) || !listener.listen(10)) {
-        Logger::log(Logger::ERROR, config_.device_name, "Failed to bind listener on port 5002");
+    if (!listener.create() || !listener.bind(config_.response_listen_port) || !listener.listen(10)) {
+        Logger::log(Logger::ERROR, config_.device_name, "Failed to bind listener on port " + std::to_string(config_.response_listen_port));
         return false;
     }
     
-    Logger::log(Logger::INFO, config_.device_name, "[ORCH] Listening for bid responses on port 5002 (expecting " + std::to_string(expected_count) + " peer bid(s))");
+    Logger::log(Logger::INFO, config_.device_name, "[ORCH] Listening for bid responses on port " + std::to_string(config_.response_listen_port) + " (expecting " + std::to_string(expected_count) + " peer bid(s))");
     
     // Set socket timeout to 1 second so accept() doesn't block forever
     listener.set_timeout(1);
@@ -1145,9 +1198,11 @@ BidResponse Orchestrator::select_best_device() {
 
 bool Orchestrator::execute_on_npu_device(const BidResponse& winner, const std::string& prompt) {
     std::string target_ip;
+    int exec_port = 5004; // default
     for (const auto& peer : config_.peers) {
         if (peer.name == winner.device_name) {
             target_ip = peer.ip;
+            exec_port = peer.exec_port;
             break;
         }
     }
@@ -1157,11 +1212,11 @@ bool Orchestrator::execute_on_npu_device(const BidResponse& winner, const std::s
     msg << "PROMPT_EXEC|from:" << config_.device_name << "|mode:NPU|prompt:" << prompt;
     
     Socket sock;
-    if (sock.create() && sock.connect(target_ip, 5004, 2)) {
+    if (sock.create() && sock.connect(target_ip, exec_port, 2)) {
         bool sent = sock.send(msg.str());
         if (sent) {
              std::cout << "\n✓ Winner: " << winner.device_name << " (NPU)\n";
-             std::cout << "✓ Prompt sent to NPU device\n\n";
+             std::cout << "✓ Prompt sent to NPU device at " << target_ip << ":" << exec_port << "\n\n";
         }
         return sent;
     }
@@ -1307,9 +1362,11 @@ bool Orchestrator::execute_on_cpu(const std::string& prompt, float& latency, std
 
 bool Orchestrator::send_feedback(const BidResponse& winner, float latency) {
     std::string target_ip;
+    int feedback_port = 5003; // default
     for (const auto& peer : config_.peers) {
         if (peer.name == winner.device_name) {
             target_ip = peer.ip;
+            feedback_port = peer.feedback_port;
             break;
         }
     }
@@ -1322,10 +1379,10 @@ bool Orchestrator::send_feedback(const BidResponse& winner, float latency) {
     feedback.speed = 100.0f / (latency * 0.7f);
     
     Socket sock;
-    if (sock.create() && sock.connect(target_ip, 5003, 2)) {
+    if (sock.create() && sock.connect(target_ip, feedback_port, 2)) {
         bool sent = sock.send(feedback.serialize());
         if (sent) {
-            std::cout << "✓ Feedback sent successfully\n";
+            std::cout << "✓ Feedback sent successfully to " << target_ip << ":" << feedback_port << "\n";
         }
         return sent;
     }
