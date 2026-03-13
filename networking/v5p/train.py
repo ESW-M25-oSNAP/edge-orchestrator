@@ -2,18 +2,18 @@ import pandas as pd
 import numpy as np
 
 # 1. Load data
-df = pd.read_csv('dataset.csv')
+df = pd.read_csv('cpu1_logic.csv')
 
 # 2. Scale features
 X = np.zeros((len(df), 4))
 X[:, 0] = 1.0                           # Constant
-X[:, 1] = df['cpu_load'] / 100.0        # Normalize 0-100 to 0-1
-X[:, 2] = df['ram_load'] / 100.0        # Normalize 0-100 to 0-1
-X[:, 3] = df['prompt_length'] / 1000.0  # Scale tokens to a similar range
+X[:, 1] = df['measured_perf_hz'] / 1000000000.0        # Normalize 0-100 to 0-1
+X[:, 2] = df['measured_ram_kb'] / 1000000.0        # Normalize 0-100 to 0-1
+X[:, 3] = df['tokens'] / 10000.0  # Scale tokens to a similar range
 
 # 3. Targets
 y_ttft = df['ttft_sec'].values
-y_ss = df['stream_speed_tps'].values
+y_ss = df['speed_tps'].values
 
 # 4. Compute A (Common for both)
 A = np.eye(4) + (X.T @ X)

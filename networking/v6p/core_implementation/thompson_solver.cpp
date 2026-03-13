@@ -32,32 +32,22 @@ struct ThompsonSampler {
 // Initialized from jan2026 dataset (2804 observations)
 // Generated: February 4, 2026
 double A_ttft_init[DIM][DIM] = {
-    {46.510000, 22.914000, 22.657200, 5.269670},
-    {22.914000, 15.465824, 11.107628, 2.5965245},
-    {22.657200, 11.107628, 15.156664, 2.5663357},
-    {5.269670, 2.5965245, 2.5663357, 1.04122483}
+    {190.000000, 10.251397, 822.627884, 1.896300},
+    {10.251397, 1.658059, 44.706045, 0.103273},
+    {822.627884, 44.706045, 4406.096148, 8.202448},
+    {1.896300, 0.103273, 8.202448, 1.019376}
 };
 
 double A_ss_init[DIM][DIM] = {
-    {46.510000, 22.914000, 22.657200, 5.269670},
-    {22.914000, 15.465824, 11.107628, 2.5965245},
-    {22.657200, 11.107628, 15.156664, 2.5663357},
-    {5.269670, 2.5965245, 2.5663357, 1.04122483}
+    {190.000000, 10.251397, 822.627884, 1.896300},
+    {10.251397, 1.658059, 44.706045, 0.103273},
+    {822.627884, 44.706045, 4406.096148, 8.202448},
+    {1.896300, 0.103273, 8.202448, 1.019376}
 };
 
-double b_ttft_init[DIM] = {
-    602.49923707,
-    345.33406459,
-    289.78024669,
-    93.56462272
-};
+double b_ttft_init[DIM] = {1141.317000, 71.754263, 5007.065944, 11.484517};
 
-double b_ss_init[DIM] = {
-    135.63022376,
-    42.95274445,
-    60.76596254,
-    18.88098771
-};
+double b_ss_init[DIM] = {343.650000, 14.725264, 1469.424071, 3.430891};
 
 void init_defaults(ThompsonSampler* sampler) {
     sampler->variance_scale = VARIANCE_SCALE;
@@ -313,7 +303,7 @@ double get_score(ThompsonSampler *sampler, double cpu, double ram, double prompt
 void train(ThompsonSampler *sampler, double cpu, double ram, double prompt_len, 
            double actual_ttft, double actual_speed) {
     // Context vector
-    double x[DIM] = {1.0, cpu/100.0, ram/100.0, prompt_len/1000.0};
+    double x[DIM] = {1.0, cpu/1000000000.0, ram/1000000.0, prompt_len/1000.0};
     
     // Update A_ttft: A <- A + x * x^T
     for(int i = 0; i < DIM; i++) {
