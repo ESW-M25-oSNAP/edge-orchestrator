@@ -1,0 +1,11 @@
+{
+  "theta0": 0.06027295189628379,
+  "theta1": 6.482383955488052,
+  "theta2": 0.08633705107443977,
+  "theta3": -0.054075956817370235,
+  "theta4": 36.87503740151069,
+  "r2_prefill": 0.5735038886641444,
+  "r2_decode": 0.045498464275684825,
+  "n_samples": 4539,
+  "note": "Minstrel-style predictor for Llama 3.2 3B on your Android device"
+}

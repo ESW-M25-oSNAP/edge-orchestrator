@@ -16,7 +16,7 @@ from pathlib import Path
 
 # Default Constants
 DEFAULT_DEVICE_ID = "9688d142" # Updated to match run.py
-DEFAULT_OUTPUT_FILE = "thompson_training_data_high_fid.csv"
+DEFAULT_OUTPUT_FILE = "thompson_training_data_high_fid_1586.csv"
 DEFAULT_PROMPT_FILE = "../tests/RQ1/prompt_list.txt"
 THOMPSON_BIN = "/data/local/tmp/cppllama-bundle/llama.cpp/thompson"
 LLAMA_DIR = "/data/local/tmp/cppllama-bundle/llama.cpp"
@@ -173,17 +173,24 @@ def main():
         content = f.read()
         prompts = [p.strip() for p in content.split('ENDOFPROMPT') if p.strip()]
 
-    headers = ['cpu_target', 'ram_target', 'actual_perf_hz', 'actual_ram_kb', 
+    headers = ['cpu_target', 'ram_target', 'actual_perf_hz', 'actual_ram_kb',
                'prompt_len', 'predicted_latency', 'actual_ttft', 'actual_tps', 'actual_latency_sec', 'feedback_ok']
-    
-    with open(args.output, 'w', newline='') as f:
-        writer = csv.writer(f)
-        writer.writerow(headers)
 
-    # Load Points (Example range from run.py)
-    cpu_targets = range(10, 91, 20)
-    ram_targets = range(10, 91, 20)
-    load_points = [(c, r) for c in cpu_targets for r in ram_targets]
+    completed = set()
+    file_exists = os.path.exists(args.output)
+    if file_exists:
+        with open(args.output, 'r', newline='') as f:
+            for row in csv.DictReader(f):
+                completed.add((int(row['cpu_target']), int(row['ram_target'])))
+        print(f"Resuming: {len(completed)} (cpu, ram) combinations already complete.")
+    else:
+        with open(args.output, 'w', newline='') as f:
+            csv.writer(f).writerow(headers)
+
+    # Load Points
+    cpu_targets = range(15, 86, 20)
+    ram_targets = range(15, 86, 20)
+    load_points = [(c, r) for c in cpu_targets for r in ram_targets if (c, r) not in completed]
     random.shuffle(load_points)
 
     for cpu_t, ram_t in load_points:

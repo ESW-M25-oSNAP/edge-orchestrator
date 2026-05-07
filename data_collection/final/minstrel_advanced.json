@@ -1,0 +1,21 @@
+{
+  "prefill": {
+    "theta_prompt": 0.05771723222940596,
+    "theta_cpu": 0.15194089324742024,
+    "theta_ram": 0.006884582492987609,
+    "intercept": -0.9805360347857626,
+    "r2": 0.8604801776851048
+  },
+  "decode": {
+    "theta_prompt": 0.11294856638058286,
+    "theta_output": -0.1108526294929573,
+    "theta_cpu": 0.6373957495756825,
+    "theta_ram": 0.00555064155984929,
+    "intercept": 2.050714792149705,
+    "r2": 0.6755521024750655
+  },
+  "max_cpu_load": 75,
+  "max_ram_load": 75,
+  "n_samples": 2608,
+  "note": "Advanced Minstrel with load features (cpu and ram load)"
+}
